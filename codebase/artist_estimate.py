@@ -22,14 +22,21 @@ def artist_key(artist):
 
 
 def build_index(conn):
-    """{artist key: [song, ...]} from catalogue songs with a confident Spotify match."""
-    index = {}
-    for r in conn.execute("SELECT file, mood, mood_override, artist, album FROM tracks "
-                          "WHERE match_status = 'matched' AND artist != ''"):
+    """{artist key: [song, ...]} from catalogue songs with a confident Spotify match.
+    A Spotify track counts once even if you added it under two file names, and a copy
+    whose mood you pinned is the one that is kept."""
+    index, seen = {}, set()
+    for r in conn.execute(
+            "SELECT file, mood, mood_override, artist, album, spotify_id FROM tracks "
+            "WHERE match_status = 'matched' AND artist != '' "
+            "ORDER BY (mood_override IS NULL), id"):
+        if r["spotify_id"] in seen:
+            continue
+        seen.add(r["spotify_id"])
         key = artist_key(r["artist"])
         if key:
             index.setdefault(key, []).append({
-                "file": r["file"], "mood": r["mood"],
+                "file": r["file"], "spotify_id": r["spotify_id"], "mood": r["mood"],
                 "pinned": bool(r["mood_override"]), "album": r["album"] or ""})
     return index
 

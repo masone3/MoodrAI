@@ -60,6 +60,19 @@ class SpotifyClient:
             for t in items if t
         ]
 
+    def get_track(self, track_id):
+        """One track by Spotify id, in the same shape as search results; None if unavailable."""
+        resp = self.request("GET", f"/tracks/{track_id}")
+        if not resp.ok:
+            return None
+        t = resp.json()
+        return {
+            "id": t.get("id", ""), "uri": t.get("uri", ""), "title": t.get("name", ""),
+            "artist": ", ".join(a["name"] for a in t.get("artists", [])),
+            "album": (t.get("album") or {}).get("name", ""),
+            "url": t.get("external_urls", {}).get("spotify", ""),
+        }
+
     def my_playlists(self):
         """Every playlist in your library (paged, 50 at a time)."""
         found, offset = [], 0

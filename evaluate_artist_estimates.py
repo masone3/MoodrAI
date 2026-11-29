@@ -11,11 +11,11 @@ from codebase.catalogue import open_db
 def main():
     conn = open_db()
     index = build_index(conn)
-    rows = conn.execute("SELECT file, mood, mood_override, artist FROM tracks "
-                        "WHERE match_status = 'matched' AND artist != ''").fetchall()
+    rows = conn.execute("SELECT file, mood, mood_override, artist, spotify_id FROM tracks "
+                    "WHERE match_status = 'matched' AND artist != ''").fetchall()
     estimated = varied = right = pinned = pinned_right = 0
     for r in rows:
-        others = [s for s in index.get(artist_key(r["artist"]), []) if s["file"] != r["file"]]
+        others = [s for s in index.get(artist_key(r["artist"]), []) if s["spotify_id"] != r["spotify_id"]]
         est = estimate(others)
         if est is None:
             continue

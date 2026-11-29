@@ -93,3 +93,9 @@ def test_set_album_and_pins_feed_the_index(conn):
     set_override(conn, "1.mp3", "serene")
     entry = build_index(conn)["band"][0]
     assert entry["album"] == "Debut" and entry["pinned"] and entry["mood"] == "serene"
+
+
+def test_the_same_spotify_track_under_two_file_names_counts_once(conn):
+    song(conn, "a.mp3", sid="same")
+    song(conn, "a (official video).mp3", sid="same")
+    assert len(build_index(conn)["band"]) == 1

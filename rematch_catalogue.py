@@ -35,12 +35,17 @@ def main():
         update_match(conn, row["file"], m)
         print(f"{m['status']:9s} {m['score']:.2f}  {row['file']}  ->  {m['title']} - {m['artist']}")
     for row in missing:
-        m = match_track(client, row["file"])
-        if m["spotify_id"] == row["spotify_id"] and m.get("album"):
-            set_album(conn, row["file"], m["album"])
-            print(f"album     {m['album']}  <-  {row['file']}")
-        else:  # never swap a song's Spotify track while only filling in an album
-            print(f"left alone (the search now returns a different track): {row['file']}")
+        t = client.get_track(row["spotify_id"])
+        album = (t or {}).get("album", "")
+        if not album:  # single-track lookup unavailable: fall back to searching by filename
+            m = match_track(client, row["file"])
+            if m["spotify_id"] == row["spotify_id"]:  # never swap the track, only fill the album
+                album = m.get("album", "")
+        if album:
+            set_album(conn, row["file"], album)
+            print(f"album     {album}  <-  {row['file']}")
+        else:
+            print(f"left alone (no album found): {row['file']}")
 
 
 if __name__ == "__main__":
