@@ -23,6 +23,7 @@ from codebase.catalogue_page import render_page
 from codebase.ingest import AUDIO, ingest
 from codebase.matching import match_track
 from codebase.playlist_classify import classify_playlist
+from codebase.suggest import build_suggestions, create_picks_playlist
 
 MAX_UPLOAD = 300 * 1024 * 1024  # one audio file; a 10-minute WAV is about 100 MB
 MAX_JSON = 2_000_000
@@ -233,19 +234,27 @@ const MAX_UPLOAD = __MAX_BYTES__;
   // a file dropped outside the zone would make the browser open it and leave this page
   ["dragover", "drop"].forEach(type => window.addEventListener(type, e => e.preventDefault()));
 
-  // ---- panel 2: classify a playlist ----
+  // ---- panel 2: classify a playlist, and songs I might like ----
   const panel = el("section", "panel");
   const status = el("p", "axis", "");
   const chips = el("div", "chips");
+  const act = el("div", "bar");
   const result = el("ul");
   const load = el("button", "clear", "Classify my playlist");
   const pick = el("select");
   const go = el("button", "clear", "Classify this one");
-  pick.hidden = go.hidden = true;
+  const sug = el("button", "clear", "Songs I might like");
+  pick.hidden = go.hidden = sug.hidden = true;
   const bar = el("div", "bar");
-  bar.append(load, pick, go);
-  panel.append(el("h2", undefined, "Classify a playlist"), bar, status, chips, result);
+  bar.append(load, pick, go, sug);
+  panel.append(el("h2", undefined, "Classify a playlist"), bar, status, chips, act, result);
   document.querySelector(".map").before(add, panel);
+
+  function reset() {
+    chips.replaceChildren();
+    act.replaceChildren();
+    result.replaceChildren();
+  }
 
   function plainRow(it) {
     const li = el("li", "row");
@@ -275,7 +284,7 @@ const MAX_UPLOAD = __MAX_BYTES__;
       const lists = await api("/api/playlists");
       pick.replaceChildren(...lists.map(p =>
         new Option(p.name + (p.total != null ? " (" + p.total + ")" : ""), p.id)));
-      pick.hidden = go.hidden = false;
+      pick.hidden = go.hidden = sug.hidden = false;
       load.hidden = true;
       status.textContent = lists.length + " playlists. Pick one.";
     } catch (e) {
@@ -287,8 +296,7 @@ const MAX_UPLOAD = __MAX_BYTES__;
   go.onclick = async () => {
     status.textContent = "Reading the playlist…";
     go.disabled = true;
-    chips.replaceChildren();
-    result.replaceChildren();
+    reset();
     try {
       const r = await api("/api/classify", {playlist_id: pick.value});
       Object.entries(r.counts).forEach(([m, n]) => {
@@ -310,6 +318,54 @@ const MAX_UPLOAD = __MAX_BYTES__;
       status.textContent = "Could not classify: " + e.message;
     }
     go.disabled = false;
+  };
+
+  sug.onclick = async () => {
+    status.textContent = "Building this playlist's mood profile…";
+    sug.disabled = true;
+    reset();
+    try {
+      const r = await api("/api/suggest", {playlist_id: pick.value});
+      Object.entries(r.profile).forEach(([m, share]) => {
+        const c = el("span", "chip");
+        c.append(dot(m), m + " " + Math.round(share * 100) + "%");
+        chips.append(c);
+      });
+      const basis = r.basis.classified + " songs you have audio for" +
+        (r.basis.estimated ? " and " + r.basis.estimated + " estimated from artists" : "");
+      if (!r.picks.length) {
+        status.textContent = "Mood profile from " + basis + ". None of the other " + r.candidates +
+          " songs in your catalogue fit it yet. Add more songs and try again.";
+      } else {
+        status.textContent = "Mood profile from " + basis + ". " + r.fitting + " of the other " +
+          r.candidates + " songs in your catalogue fit it; here are the best " + r.picks.length + ".";
+        const make = el("button", "clear", "Create this playlist on Spotify");
+        make.onclick = async () => {
+          make.disabled = true;
+          status.textContent = "Creating the playlist on Spotify…";
+          try {
+            const c = await api("/api/suggest/create", {playlist_id: pick.value});
+            const d = c.created;
+            status.textContent = "Created “" + d.name + "” (private): added " + d.added +
+              (d.added === 1 ? " song" : " songs") +
+              (d.kept ? ", " + d.kept + " were already in it" : "") + ".";
+            act.replaceChildren();
+          } catch (e) {
+            status.textContent = "Could not create it: " + e.message;
+            make.disabled = false;
+          }
+        };
+        act.append(make);
+        result.append(...r.picks.map(p => {
+          const li = row({...p, borderline: false, match: "matched"});
+          li.querySelector(".tags").append(el("span", "mark", Math.round(p.score * 100) + "% fit"));
+          return li;
+        }));
+      }
+    } catch (e) {
+      status.textContent = "Could not build suggestions: " + e.message;
+    }
+    sug.disabled = false;
   };
 
   render();
@@ -418,6 +474,25 @@ def make_server(db_path=None, spotify_factory=None, predict_fn=None, port=8765):
                     conn.close()
         return {k: s[k] for k in ("added", "failed", "match_failed", "skipped_existing", "errors")}
 
+    def suggest_playlist(body, create):
+        playlist_id = str(body.get("playlist_id", ""))
+        if not re.fullmatch(r"[A-Za-z0-9]{1,64}", playlist_id):
+            raise ValueError("that is not a Spotify playlist id")
+        client = spotify()
+        name = next((p.get("name") for p in client.my_playlists() if p.get("id") == playlist_id), None)
+        if not name:
+            raise ValueError("that playlist is not in your library")
+        tracks = client.playlist_tracks(playlist_id)
+        conn = db()
+        try:
+            out = build_suggestions(conn, tracks)
+        finally:
+            conn.close()
+        out["playlist_name"] = name
+        if create and out["picks"]:
+            out["created"] = create_picks_playlist(client, name, out["picks"])
+        return out
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass  # keep the terminal quiet
@@ -486,7 +561,9 @@ def make_server(db_path=None, spotify_factory=None, predict_fn=None, port=8765):
                 if self._authed():
                     self._run(lambda _body: upload(self, url.query), None)
                 return
-            fn = {"/api/classify": classify, "/api/pin": pin, "/api/have": have}.get(url.path)
+            fn = {"/api/classify": classify, "/api/pin": pin, "/api/have": have,
+                  "/api/suggest": lambda b: suggest_playlist(b, False),
+                  "/api/suggest/create": lambda b: suggest_playlist(b, True)}.get(url.path)
             if fn is None:
                 self._json(404, {"error": "not found"})
                 return
