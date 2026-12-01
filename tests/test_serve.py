@@ -87,7 +87,7 @@ def test_page_carries_the_token_and_the_panel(app):
     server, _ = app
     status, data = call(server, "GET", "/", token=None)
     assert status == 200
-    assert server.token.encode() in data and b"Classify a playlist" in data
+    assert server.token.encode() in data and b"Classify my playlist" in data
 
 
 def test_api_needs_the_right_token(app):
