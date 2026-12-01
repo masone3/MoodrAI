@@ -30,23 +30,31 @@ MAX_JSON = 2_000_000
 
 APP_SNIPPET = r"""
 <style>
-.panel{border:1px solid var(--line);border-radius:6px;padding:18px 20px;margin:0 0 20px}
-.panel h2{margin:0 0 4px}
-.panel select{flex:1;padding:11px 14px;border:1px solid var(--line);border-radius:6px;
-  background:transparent;color:var(--fg);font:inherit}
-.panel .bar{margin:12px 0 0}
-.chips{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0}
-.chip{display:flex;align-items:center;gap:7px;text-transform:capitalize}
-.check{display:flex;align-items:center;gap:6px;font-size:.88rem;color:var(--muted)}
-.check input{flex:none;width:auto;padding:0;margin:0}
-.est-tag{border:1px dashed var(--line);border-radius:999px;padding:1px 8px;font-size:.75rem;color:var(--muted)}
-.drop{border:1.5px dashed var(--line);border-radius:6px;padding:26px 18px;margin-top:12px;
-  text-align:center;color:var(--muted);transition:border-color .15s,color .15s}
-.drop.over{border-color:var(--fg);color:var(--fg)}
-.drop.busy{opacity:.55;pointer-events:none}
-.drop .bar{justify-content:center}
-select.pin{font:inherit;font-size:.78rem;border:1px solid var(--line);border-radius:6px;
-  background:transparent;color:var(--muted);padding:2px 4px}
+#app-root{margin:0 0 var(--s6)}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
+.action{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
+  gap:var(--s1);min-height:96px;padding:var(--s4) var(--s5);border:1px solid var(--line-strong);
+  border-radius:var(--r);background:var(--surface);color:var(--fg);font:inherit;text-align:left;
+  cursor:pointer;transition:border-color .15s,background .15s}
+.action:hover{border-color:var(--fg)}
+.action[aria-pressed="true"]{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.action-title{font-size:1.125rem;font-weight:600}
+.action-sub{font-size:.875rem;opacity:.72}
+.picker{display:flex;gap:var(--s2);margin-top:var(--s3)}
+.picker select{flex:1;min-width:0}
+.status{margin:var(--s3) 0;min-height:1.4em;font-size:.875rem;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);margin:0 0 var(--s3)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:.875rem;text-transform:capitalize}
+.chip.dashed{padding:1px var(--s2);border:1px dashed var(--line-strong);border-radius:999px;color:var(--muted)}
+.result-actions{margin:0 0 var(--s3)}
+.addbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);margin:0 0 var(--s2)}
+.addbar .eyebrow{margin:0 var(--s2) 0 0}
+.check{display:inline-flex;align-items:center;gap:6px;font-size:.875rem;color:var(--muted)}
+select.pin{min-height:28px;padding:0 var(--s2);border-color:var(--line);font-size:.75rem;color:var(--muted)}
+.dropveil{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:var(--bg);opacity:.96}
+.dropveil div{padding:var(--s7);border:2px dashed var(--fg);border-radius:var(--r);
+  font-size:1.125rem;text-align:center}
+@media (max-width:640px){.actions{grid-template-columns:1fr}}
 </style>
 <script>
 const APP_TOKEN = "__TOKEN__";
@@ -61,25 +69,17 @@ const MAX_UPLOAD = __MAX_BYTES__;
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;
   });
-  const check = (text, on) => {
-    const label = el("label", "check");
-    const box = el("input");
-    box.type = "checkbox";
-    box.checked = on;
-    label.append(box, " " + text);
-    return [label, box];
-  };
 
-  // a pin-mood control on every song row (wraps the page's own row builder)
+  // ---- a pin control on every song row (wraps the page's own row builder) ----
   const baseRow = row;
   row = function (t) {
     const li = baseRow(t);
     if (!t.file) return li;
     const sel = el("select", "pin");
-    sel.title = "Pin this song to a mood you chose";
-    sel.append(new Option("pin mood…", ""));
+    sel.setAttribute("aria-label", "Pin “" + t.title + "” to a mood");
+    sel.append(new Option("Pin mood…", ""));
     LAYOUT.flat().forEach(m => sel.append(new Option(m, m)));
-    if (t.pinned) sel.append(new Option("↩ let the model decide", "__clear__"));
+    if (t.pinned) sel.append(new Option("Let the model decide", "__clear__"));
     sel.onchange = async () => {
       if (!sel.value) return;
       sel.disabled = true;
@@ -88,17 +88,169 @@ const MAX_UPLOAD = __MAX_BYTES__;
         location.reload();
       } catch (e) { sel.disabled = false; alert("Could not pin: " + e.message); }
     };
-    li.querySelector(".tags").append(sel);
+    li.querySelector(".meta").append(sel);
     return li;
   };
 
-  // ---- panel 1: add songs (drop files or a folder, or choose them) ----
-  const add = el("section", "panel");
-  const zone = el("div", "drop");
-  const hint = el("div", undefined, "Drop .mp3 or .wav files, or a whole folder, here");
-  const btns = el("div", "bar");
-  const filesBtn = el("button", "clear", "Choose files");
-  const folderBtn = el("button", "clear", "Choose folder");
+  // ---- the two main actions share one playlist picker ----
+  const root = $("app-root");
+  const action = (title, sub) => {
+    const b = el("button", "action");
+    b.type = "button";
+    b.setAttribute("aria-pressed", "false");
+    b.append(el("span", "action-title", title), el("span", "action-sub", sub));
+    return b;
+  };
+  const bClassify = action("Classify my playlist", "See the moods in one of your playlists");
+  const bSuggest = action("Songs I might like", "From your library, matched to a playlist's mood");
+  const actions = el("div", "actions");
+  actions.append(bClassify, bSuggest);
+  const picker = el("div", "picker");
+  picker.hidden = true;
+  const pick = el("select");
+  pick.setAttribute("aria-label", "Choose a playlist");
+  const go = el("button", "btn primary", "Go");
+  go.type = "button";
+  picker.append(pick, go);
+  const status = el("p", "status");
+  status.setAttribute("role", "status");
+  const chips = el("div", "chips");
+  const resultActions = el("div", "result-actions");
+  const result = el("ul", "list");
+  root.append(actions, picker, status, chips, resultActions, result);
+
+  let mode = null, playlists = null;
+
+  function reset() {
+    chips.replaceChildren();
+    resultActions.replaceChildren();
+    result.replaceChildren();
+  }
+
+  function chipList(counts, cls, prefix) {
+    Object.entries(counts).forEach(([m, n]) => {
+      const c = el("span", cls);
+      c.append(dot(m), prefix + m + " " + n);
+      chips.append(c);
+    });
+  }
+
+  function plainRow(it) {
+    const li = el("li", "row");
+    const info = el("div", "info");
+    info.append(el("div", "title", it.title), el("div", "artist", it.artist));
+    const meta = el("div", "meta");
+    if (it.status === "estimated") {
+      const mo = el("span", "mood");
+      mo.append(dot(it.mood), it.mood);
+      let why = "estimated from " + it.n + " songs by this artist";
+      if (it.albums) why += ", " + it.albums + (it.albums === 1 ? " album" : " albums");
+      why += " (" + Math.round(it.share * 100) + "% agree)";
+      meta.append(mo, el("span", "pill dashed", why));
+    } else if (it.status === "varied") {
+      meta.append(el("span", "pill dashed", "this artist's songs vary too much to estimate"));
+    } else {
+      meta.append(el("span", "mark", "no audio on this machine"));
+    }
+    li.append(info, meta, el("span", "slot"));
+    return li;
+  }
+
+  async function choose(m) {
+    mode = m;
+    bClassify.setAttribute("aria-pressed", String(m === "classify"));
+    bSuggest.setAttribute("aria-pressed", String(m === "suggest"));
+    go.textContent = m === "classify" ? "Classify" : "Find songs";
+    reset();
+    if (!playlists) {
+      status.textContent = "Loading your playlists… (the first time, Spotify may ask you to log in)";
+      try {
+        playlists = await api("/api/playlists");
+        pick.replaceChildren(...playlists.map(p =>
+          new Option(p.name + (p.total != null ? " (" + p.total + ")" : ""), p.id)));
+      } catch (e) {
+        status.textContent = "Could not load playlists: " + e.message;
+        return;
+      }
+    }
+    picker.hidden = false;
+    status.textContent = playlists.length ? "Choose a playlist." : "No playlists found in your Spotify library.";
+    pick.focus();
+  }
+  bClassify.onclick = () => choose("classify");
+  bSuggest.onclick = () => choose("suggest");
+
+  async function runClassify() {
+    status.textContent = "Reading the playlist…";
+    go.disabled = true;
+    reset();
+    try {
+      const r = await api("/api/classify", {playlist_id: pick.value});
+      chipList(r.counts, "chip", "");
+      chipList(r.estimated_counts, "chip dashed", "~");
+      const rest = r.total - r.classified - r.estimated;
+      status.textContent = r.classified + " of " + r.total + " tracks classified from your audio, " +
+        r.estimated + " more estimated from artists you've added (dashed), " + rest + " with neither.";
+      result.append(...r.items.map(it => it.status === "classified" ? row(it) : plainRow(it)));
+    } catch (e) {
+      status.textContent = "Could not classify: " + e.message;
+    }
+    go.disabled = false;
+  }
+
+  async function runSuggest() {
+    status.textContent = "Building this playlist's mood profile…";
+    go.disabled = true;
+    reset();
+    try {
+      const r = await api("/api/suggest", {playlist_id: pick.value});
+      chipList(Object.fromEntries(Object.entries(r.profile).map(([m, s]) => [m, Math.round(s * 100) + "%"])),
+               "chip", "");
+      const basis = r.basis.classified + " songs you have audio for" +
+        (r.basis.estimated ? " and " + r.basis.estimated + " estimated from artists" : "");
+      if (!r.picks.length) {
+        status.textContent = "Mood profile from " + basis + ". None of the other " + r.candidates +
+          " songs in your catalogue fit it yet. Add more songs and try again.";
+      } else {
+        status.textContent = "Mood profile from " + basis + ". " + r.fitting + " of the other " +
+          r.candidates + " songs in your catalogue fit it; here are the best " + r.picks.length + ".";
+        const make = el("button", "btn primary", "Create this playlist on Spotify");
+        make.type = "button";
+        make.onclick = async () => {
+          make.disabled = true;
+          status.textContent = "Creating the playlist on Spotify…";
+          try {
+            const c = await api("/api/suggest/create", {playlist_id: pick.value});
+            const d = c.created;
+            status.textContent = "Created “" + d.name + "” (private): added " + d.added +
+              (d.added === 1 ? " song" : " songs") + (d.kept ? ", " + d.kept + " were already in it" : "") + ".";
+            resultActions.replaceChildren();
+          } catch (e) {
+            status.textContent = "Could not create it: " + e.message;
+            make.disabled = false;
+          }
+        };
+        resultActions.append(make);
+        result.append(...r.picks.map(p => {
+          const li = row({...p, borderline: false, match: "matched"});
+          li.querySelector(".meta").append(el("span", "pill", Math.round(p.score * 100) + "% fit"));
+          return li;
+        }));
+      }
+    } catch (e) {
+      status.textContent = "Could not build suggestions: " + e.message;
+    }
+    go.disabled = false;
+  }
+  go.onclick = () => (mode === "suggest" ? runSuggest() : runClassify());
+
+  // ---- adding songs: choose files or a folder, or drop them anywhere on the page ----
+  const addbar = el("div", "addbar");
+  const filesBtn = el("button", "btn", "Choose files");
+  const folderBtn = el("button", "btn", "Choose folder");
+  const stopBtn = el("button", "btn ghost", "Stop");
+  filesBtn.type = folderBtn.type = stopBtn.type = "button";
+  stopBtn.hidden = true;
   const filesIn = el("input");
   filesIn.type = "file";
   filesIn.multiple = true;
@@ -109,18 +261,21 @@ const MAX_UPLOAD = __MAX_BYTES__;
   folderIn.multiple = true;
   folderIn.setAttribute("webkitdirectory", "");
   folderIn.hidden = true;
-  btns.append(filesBtn, folderBtn);
-  zone.append(hint, btns, filesIn, folderIn);
-  const [spLabel, spBox] = check("Match to Spotify", true);
-  const opts = el("div", "chips");
-  opts.append(spLabel);
-  const scanStatus = el("p", "axis",
+  const spLabel = el("label", "check");
+  const spBox = el("input");
+  spBox.type = "checkbox";
+  spBox.checked = true;
+  spLabel.append(spBox, " Match to Spotify");
+  addbar.append(el("span", "eyebrow", "Add songs"), filesBtn, folderBtn, spLabel, stopBtn, filesIn, folderIn);
+  const addStatus = el("p", "status",
     "Your audio files stay on this computer. Only the filename, the scores and the Spotify match are saved.");
-  const stopBtn = el("button", "clear", "Stop");
-  stopBtn.hidden = true;
-  const stopRow = el("div", "bar");
-  stopRow.append(stopBtn);
-  add.append(el("h2", undefined, "Add songs"), zone, opts, scanStatus, stopRow);
+  addStatus.setAttribute("role", "status");
+  document.querySelector(".tools").after(addbar, addStatus);
+
+  const veil = el("div", "dropveil");
+  veil.hidden = true;
+  veil.append(el("div", undefined, "Drop .mp3 or .wav files, or a whole folder, to add them"));
+  document.body.append(veil);
 
   let busy = false, stopped = false;
 
@@ -153,16 +308,16 @@ const MAX_UPLOAD = __MAX_BYTES__;
     const isAudio = f => /\.(mp3|wav)$/i.test(f.name) && !f.name.startsWith(".");
     const byName = new Map();  // the catalogue identifies a song by its filename
     all.filter(isAudio).forEach(f => { if (!byName.has(f.name)) byName.set(f.name, f); });
-    if (!byName.size) { scanStatus.textContent = "No .mp3 or .wav files in that selection."; return; }
+    if (!byName.size) { addStatus.textContent = "No .mp3 or .wav files in that selection."; return; }
     const names = [...byName.keys()];
-    scanStatus.textContent = "Checking which of " + names.length + " songs are new…" +
+    addStatus.textContent = "Checking which of " + names.length + " songs are new…" +
       (spBox.checked ? " (a Spotify login tab may open the first time)" : "");
     const have = new Set((await api("/api/have", {names: names, spotify: spBox.checked})).have);
     const todo = names.filter(n => !have.has(n)).map(n => byName.get(n));
     const t = {added: 0, failed: 0, matchFailed: 0, skipped: names.length - todo.length, errors: []};
     for (let i = 0; i < todo.length && !stopped; i++) {
       const f = todo[i];
-      scanStatus.textContent = (i + 1) + " of " + todo.length + " · " + f.name;
+      addStatus.textContent = (i + 1) + " of " + todo.length + " · " + f.name;
       if (f.size > MAX_UPLOAD) {
         t.failed++;
         t.errors.push(f.name + ": larger than " + Math.round(MAX_UPLOAD / 1048576) + " MB");
@@ -194,11 +349,12 @@ const MAX_UPLOAD = __MAX_BYTES__;
       " not matched to Spotify (python3 rematch_catalogue.py can retry)";
     msg += ".";
     if (t.errors.length) msg += " First problem: " + t.errors[0];
-    scanStatus.textContent = msg;
+    addStatus.textContent = msg;
     if (t.added > 0) {
-      const b = el("button", "clear", "Reload to see them");
+      const b = el("button", "btn", "Reload to see them");
+      b.type = "button";
       b.onclick = () => location.reload();
-      scanStatus.append(" ", b);
+      addStatus.append(" ", b);
     }
   }
 
@@ -206,167 +362,38 @@ const MAX_UPLOAD = __MAX_BYTES__;
     if (busy) return;
     busy = true;
     stopped = false;
-    zone.classList.add("busy");
+    [filesBtn, folderBtn].forEach(b => b.disabled = true);
     stopBtn.hidden = false;
-    scanStatus.textContent = "Reading what you chose…";
+    addStatus.textContent = "Reading what you chose…";
     try {
       await run(await source);
     } catch (e) {
-      scanStatus.textContent = "Something went wrong: " + e.message;
+      addStatus.textContent = "Something went wrong: " + e.message;
     }
     busy = false;
     stopBtn.hidden = true;
-    zone.classList.remove("busy");
+    [filesBtn, folderBtn].forEach(b => b.disabled = false);
   }
 
   filesBtn.onclick = () => filesIn.click();
   folderBtn.onclick = () => folderIn.click();
   filesIn.onchange = () => { const f = [...filesIn.files]; filesIn.value = ""; start(f); };
   folderIn.onchange = () => { const f = [...folderIn.files]; folderIn.value = ""; start(f); };
-  stopBtn.onclick = () => { stopped = true; scanStatus.textContent = "Stopping after the current song…"; };
-  zone.addEventListener("dragover", e => { e.preventDefault(); zone.classList.add("over"); });
-  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
-  zone.addEventListener("drop", e => {
-    e.preventDefault();
-    zone.classList.remove("over");
-    start(filesFromDrop(e.dataTransfer));
+  stopBtn.onclick = () => { stopped = true; addStatus.textContent = "Stopping after the current song…"; };
+
+  let depth = 0;
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  window.addEventListener("dragenter", e => { if (hasFiles(e)) { depth++; veil.hidden = false; } });
+  window.addEventListener("dragleave", e => {
+    if (hasFiles(e)) { depth = Math.max(0, depth - 1); if (!depth) veil.hidden = true; }
   });
-  // a file dropped outside the zone would make the browser open it and leave this page
-  ["dragover", "drop"].forEach(type => window.addEventListener(type, e => e.preventDefault()));
-
-  // ---- panel 2: classify a playlist, and songs I might like ----
-  const panel = el("section", "panel");
-  const status = el("p", "axis", "");
-  const chips = el("div", "chips");
-  const act = el("div", "bar");
-  const result = el("ul");
-  const load = el("button", "clear", "Classify my playlist");
-  const pick = el("select");
-  const go = el("button", "clear", "Classify this one");
-  const sug = el("button", "clear", "Songs I might like");
-  pick.hidden = go.hidden = sug.hidden = true;
-  const bar = el("div", "bar");
-  bar.append(load, pick, go, sug);
-  panel.append(el("h2", undefined, "Classify a playlist"), bar, status, chips, act, result);
-  document.querySelector(".map").before(add, panel);
-
-  function reset() {
-    chips.replaceChildren();
-    act.replaceChildren();
-    result.replaceChildren();
-  }
-
-  function plainRow(it) {
-    const li = el("li", "row");
-    const main = el("div");
-    main.append(el("div", "title", it.title), el("div", "artist", it.artist));
-    const tags = el("div", "tags");
-    if (it.status === "estimated") {
-      const mo = el("span", "mood");
-      mo.append(dot(it.mood), it.mood);
-      let why = "estimated from " + it.n + " songs by this artist";
-      if (it.albums) why += ", " + it.albums + (it.albums === 1 ? " album" : " albums");
-      why += " (" + Math.round(it.share * 100) + "% agree)";
-      tags.append(mo, el("span", "est-tag", why));
-    } else if (it.status === "varied") {
-      tags.append(el("span", "est-tag", "this artist's songs vary too much to estimate"));
-    } else {
-      tags.append(el("span", "mark", "no audio on this machine"));
-    }
-    li.append(main, tags, el("span"));
-    return li;
-  }
-
-  load.onclick = async () => {
-    status.textContent = "Loading your playlists… (the first time, Spotify may ask you to log in)";
-    load.disabled = true;
-    try {
-      const lists = await api("/api/playlists");
-      pick.replaceChildren(...lists.map(p =>
-        new Option(p.name + (p.total != null ? " (" + p.total + ")" : ""), p.id)));
-      pick.hidden = go.hidden = sug.hidden = false;
-      load.hidden = true;
-      status.textContent = lists.length + " playlists. Pick one.";
-    } catch (e) {
-      status.textContent = "Could not load playlists: " + e.message;
-      load.disabled = false;
-    }
-  };
-
-  go.onclick = async () => {
-    status.textContent = "Reading the playlist…";
-    go.disabled = true;
-    reset();
-    try {
-      const r = await api("/api/classify", {playlist_id: pick.value});
-      Object.entries(r.counts).forEach(([m, n]) => {
-        const c = el("span", "chip");
-        c.append(dot(m), m + " " + n);
-        chips.append(c);
-      });
-      Object.entries(r.estimated_counts).forEach(([m, n]) => {
-        const c = el("span", "chip est-tag");
-        c.append(dot(m), "~" + m + " " + n);
-        chips.append(c);
-      });
-      const rest = r.total - r.classified - r.estimated;
-      status.textContent = r.classified + " of " + r.total + " tracks classified from your audio, " +
-        r.estimated + " more estimated from artists you've added (dashed), " +
-        rest + " with neither.";
-      result.append(...r.items.map(it => it.status === "classified" ? row(it) : plainRow(it)));
-    } catch (e) {
-      status.textContent = "Could not classify: " + e.message;
-    }
-    go.disabled = false;
-  };
-
-  sug.onclick = async () => {
-    status.textContent = "Building this playlist's mood profile…";
-    sug.disabled = true;
-    reset();
-    try {
-      const r = await api("/api/suggest", {playlist_id: pick.value});
-      Object.entries(r.profile).forEach(([m, share]) => {
-        const c = el("span", "chip");
-        c.append(dot(m), m + " " + Math.round(share * 100) + "%");
-        chips.append(c);
-      });
-      const basis = r.basis.classified + " songs you have audio for" +
-        (r.basis.estimated ? " and " + r.basis.estimated + " estimated from artists" : "");
-      if (!r.picks.length) {
-        status.textContent = "Mood profile from " + basis + ". None of the other " + r.candidates +
-          " songs in your catalogue fit it yet. Add more songs and try again.";
-      } else {
-        status.textContent = "Mood profile from " + basis + ". " + r.fitting + " of the other " +
-          r.candidates + " songs in your catalogue fit it; here are the best " + r.picks.length + ".";
-        const make = el("button", "clear", "Create this playlist on Spotify");
-        make.onclick = async () => {
-          make.disabled = true;
-          status.textContent = "Creating the playlist on Spotify…";
-          try {
-            const c = await api("/api/suggest/create", {playlist_id: pick.value});
-            const d = c.created;
-            status.textContent = "Created “" + d.name + "” (private): added " + d.added +
-              (d.added === 1 ? " song" : " songs") +
-              (d.kept ? ", " + d.kept + " were already in it" : "") + ".";
-            act.replaceChildren();
-          } catch (e) {
-            status.textContent = "Could not create it: " + e.message;
-            make.disabled = false;
-          }
-        };
-        act.append(make);
-        result.append(...r.picks.map(p => {
-          const li = row({...p, borderline: false, match: "matched"});
-          li.querySelector(".tags").append(el("span", "mark", Math.round(p.score * 100) + "% fit"));
-          return li;
-        }));
-      }
-    } catch (e) {
-      status.textContent = "Could not build suggestions: " + e.message;
-    }
-    sug.disabled = false;
-  };
+  window.addEventListener("dragover", e => e.preventDefault());  // otherwise the browser opens the file
+  window.addEventListener("drop", e => {
+    e.preventDefault();
+    depth = 0;
+    veil.hidden = true;
+    if (hasFiles(e)) start(filesFromDrop(e.dataTransfer));
+  });
 
   render();
 })();
