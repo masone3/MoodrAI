@@ -8,6 +8,7 @@ the app always labels it as an estimate and says how many songs it rests on.
 import re
 import unicodedata
 from collections import Counter
+from codebase.songkey import title_key
 
 MIN_SONGS = 3      # an artist needs at least this many songs in your catalogue
 MIN_SHARE = 0.5    # and at least this share of the (weighted) votes must agree
@@ -21,18 +22,34 @@ def artist_key(artist):
     return " ".join(re.findall(r"[a-z0-9]+", text))
 
 
+def song_key(artist, title):
+    """A song's identity across releases, or None when the artist or title is unknown."""
+    a, t = artist_key(artist), title_key(title)
+    return (a, t) if a and t else None
+
+
+def index_by_key(conn):
+    """{song key: row} for confidently matched songs; a copy whose mood you pinned wins."""
+    out = {}
+    for r in conn.execute("SELECT * FROM tracks WHERE match_status = 'matched' AND title != '' "
+                          "ORDER BY (mood_override IS NULL), id"):
+        k = song_key(r["artist"], r["title"])
+        if k and k not in out:
+            out[k] = r
+    return out
+
+
 def build_index(conn):
-    """{artist key: [song, ...]} from catalogue songs with a confident Spotify match.
-    A Spotify track counts once even if you added it under two file names, and a copy
-    whose mood you pinned is the one that is kept."""
+    """{artist key: [song, ...]} from confidently matched songs. A song counts once, even if
+    you added it twice or under two releases, and a copy whose mood you pinned is the one kept."""
     index, seen = {}, set()
     for r in conn.execute(
-            "SELECT file, mood, mood_override, artist, album, spotify_id FROM tracks "
-            "WHERE match_status = 'matched' AND artist != '' "
-            "ORDER BY (mood_override IS NULL), id"):
-        if r["spotify_id"] in seen:
+            "SELECT file, title, mood, mood_override, artist, album, spotify_id FROM tracks "
+            "WHERE match_status = 'matched' AND artist != '' ORDER BY (mood_override IS NULL), id"):
+        ident = song_key(r["artist"], r["title"]) or r["spotify_id"]
+        if ident in seen:
             continue
-        seen.add(r["spotify_id"])
+        seen.add(ident)
         key = artist_key(r["artist"])
         if key:
             index.setdefault(key, []).append({

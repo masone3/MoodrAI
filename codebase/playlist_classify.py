@@ -1,24 +1,28 @@
 """
 playlist_classify.py
 --------------------
-Look up a Spotify playlist's tracks in the catalogue and summarise their moods.
-Tracks with no audio file on this machine can't be classified, but if you've added enough songs
-by the same artist they get a clearly labelled estimate.
+Look up a Spotify playlist's tracks in the catalogue and summarise their moods. A track is found
+by its Spotify id, or failing that as the same song on another release. Tracks with no audio on
+this machine get a labelled estimate if you've added enough songs by the same artist.
 """
 from collections import Counter
 
-from codebase.artist_estimate import artist_key, build_index, estimate
+from codebase.artist_estimate import artist_key, build_index, estimate, index_by_key, song_key
 from codebase.catalogue import by_spotify_ids
 from codebase.moods import BORDERLINE_MARGIN
 
 
 def classify_playlist(conn, tracks):
     known = by_spotify_ids(conn, [t["id"] for t in tracks])
+    by_key = index_by_key(conn)
     index = build_index(conn)
     items, counts, est_counts = [], Counter(), Counter()
     for t in tracks:
         base = {"title": t["title"], "artist": t["artist"], "url": t["url"]}
         row = known.get(t["id"])
+        if row is None:
+            key = song_key(t["artist"], t["title"])
+            row = by_key.get(key) if key else None  # the same song on another release
         if row is not None:
             pinned = bool(row["mood_override"])
             items.append({

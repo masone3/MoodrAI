@@ -121,3 +121,14 @@ def test_playlist_name_is_capped_at_100_characters():
     c = FakeClient()
     create_picks_playlist(c, "x" * 300, PICKS)
     assert len(c.created[0]) == 100
+
+
+def test_the_same_song_on_another_release_is_not_suggested(conn):
+    tracks = seeded(conn)
+    add_track(conn, file="dih.mp3", valence=0.9, arousal=0.9, model_type="reg",
+              artist="Alice In Chains", title="Down In A Hole", spotify_id="album-id",
+              spotify_uri="spotify:track:album-id", match_status="matched")
+    remaster = {"id": "remaster-id", "uri": "", "artist": "Alice In Chains", "url": "",
+                "title": "Down In A Hole (2022 Remaster)"}
+    picks = build_suggestions(conn, tracks + [remaster])["picks"]
+    assert "dih.mp3" not in [p["file"] for p in picks]

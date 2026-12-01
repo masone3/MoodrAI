@@ -7,7 +7,7 @@ and it matches mood, which is not the same as taste.
 """
 from collections import Counter
 
-from codebase.artist_estimate import artist_key
+from codebase.artist_estimate import artist_key, song_key
 from codebase.moods import GRID
 from codebase.playlist_classify import classify_playlist
 
@@ -51,14 +51,19 @@ def build_suggestions(conn, tracks, count=COUNT, min_score=MIN_SCORE, max_per_ar
     profile = {m: w / total for m, w in weights.most_common()}
 
     on_playlist = {t["id"] for t in tracks}
+    on_playlist_keys = {k for k in (song_key(t["artist"], t["title"]) for t in tracks) if k}
     rows = conn.execute(
         "SELECT * FROM tracks WHERE match_status = 'matched' AND spotify_uri != '' "
         "AND spotify_id != '' ORDER BY (mood_override IS NULL), id").fetchall()
-    seen, scored = set(), []
+    seen, seen_keys, scored = set(), set(), []
     for r in rows:
-        if r["spotify_id"] in seen or r["spotify_id"] in on_playlist:
+        key = song_key(r["artist"], r["title"])
+        if (r["spotify_id"] in seen or r["spotify_id"] in on_playlist
+                or (key and (key in on_playlist_keys or key in seen_keys))):
             continue
-        seen.add(r["spotify_id"])  # a Spotify track added under two file names counts once
+        seen.add(r["spotify_id"])  # a song added under two file names or releases counts once
+        if key:
+            seen_keys.add(key)
         s = fit(r["mood"], profile)
         if s >= min_score:
             scored.append((s, r))

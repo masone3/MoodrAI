@@ -99,3 +99,20 @@ def test_the_same_spotify_track_under_two_file_names_counts_once(conn):
     song(conn, "a.mp3", sid="same")
     song(conn, "a (official video).mp3", sid="same")
     assert len(build_index(conn)["band"]) == 1
+
+
+def test_playlist_track_is_recognised_as_the_same_song_on_another_release(conn):
+    add_track(conn, file="dih.mp3", valence=0.9, arousal=0.9, model_type="reg",
+              artist="Alice In Chains", title="Down In A Hole", spotify_id="album-id",
+              match_status="matched")
+    t = {"id": "remaster-id", "uri": "", "artist": "Alice In Chains", "url": "",
+         "title": "Down In A Hole (2022 Remaster)"}
+    item = classify_playlist(conn, [t])["items"][0]
+    assert item["status"] == "classified" and item["file"] == "dih.mp3"
+
+
+def test_the_same_song_on_two_releases_counts_once_for_the_artist(conn):
+    for sid, title in (("a", "Song"), ("b", "Song (2022 Remaster)")):
+        add_track(conn, file=f"{sid}.mp3", valence=0.9, arousal=0.9, model_type="reg",
+                  artist="Band", title=title, spotify_id=sid, match_status="matched")
+    assert len(build_index(conn)["band"]) == 1
