@@ -20,13 +20,13 @@ The project is:
 ## How it works
 
 ```
-audio files ──> features (MFCC, chroma, tempo, mode, loudness)
-            ──> models ──> valence + arousal ──> one of nine moods
-            ──> Spotify search (matches file to track) ──> SQLite catalogue
-            ──> catalogue page (data/catalogue.html) + Spotify playlists "Moodr: <mood>"
+audio files you add ──> features (MFCC, chroma, tempo, mode, loudness)
+                    ──> models ──> valence + arousal ──> one of nine moods
+                    ──> Spotify search (matches the file to a track) ──> SQLite catalogue
+catalogue ──> browsable page, "classify my playlist", "songs I might like", mood playlists
 ```
 
-Spotify no longer provides audio analysis to new apps, so Moodr classifies **audio files on your own machine** and uses Spotify only to identify each track, link to it, and hold the playlists.
+Spotify no longer provides audio or audio analysis to new apps, so Moodr classifies **audio files on your own machine** and uses Spotify only to identify each track, link to it, and hold the playlists. Your audio never leaves your computer: only the filename, the scores and the Spotify match are saved, in a local database that is not part of the repo.
 
 ### The mood map
 
@@ -63,6 +63,19 @@ python -m pytest tests -q
 ```
 
 `--depth 1` skips the project history, which keeps the download small.
+
+### Run the app
+
+```bash
+python -W ignore serve.py
+```
+
+This opens a local page, reachable only from your own computer, where you can:
+
+- **Add songs** by dropping files or a whole folder onto the page, or by choosing them. Songs already in your catalogue are skipped.
+- **Browse** the catalogue by mood, search it, and pin any song to the mood you hear.
+- **Classify my playlist**: pick one of your Spotify playlists. Tracks you have added show their mood. Other tracks get a dashed *estimate* if you have added at least 3 songs by the same artist, and are otherwise marked "no audio on this machine".
+- **Songs I might like**: builds the mood profile of a playlist and suggests songs *from your own catalogue* that fit it but are not on it, and can create them as a private Spotify playlist. It finds songs you already added, not new music, and it matches mood, which is not the same as taste.
 
 ### Classify a folder (no Spotify needed)
 
@@ -125,17 +138,26 @@ Processing speed: 0.2 s per song
 
 ---
 
+## Limits worth knowing
+
+- **Valence (positivity) is the weak axis.** Energy is predicted reasonably well; positivity is not, which is why pinning a mood always wins over the model.
+- **Spotify gives new apps no audio**, so a song can only be classified from a file you add. Artist estimates are guesses about an artist's usual sound, always labelled as estimates.
+- **Spotify Development Mode** needs a Premium account for the app's owner and allows five authorised users, so each person runs their own copy with their own Spotify app.
+
+---
+
 ## Project structure
 
 ```
-codebase/       features, models, mood map, prediction, matching, catalogue, Spotify client
-tests/          pytest suite (features, models, moods, matching, catalogue, sync, page)
-data/DEAM/      DEAM annotations and cached features
-models/         trained model files
-main.py         trains the classifiers and the CNN
-train_regression.py, build_harmony_features.py   train the default `reg` model
-build_catalogue.py, sync_playlists.py, export_catalogue.py   the catalogue pipeline
-score_testsongs.py, compare_models.py            check models against your own ratings
+codebase/       features, models, mood map, prediction, matching, catalogue, Spotify client,
+                ingest, artist estimates, suggestions, the page
+tests/          pytest suite
+models/         trained models (no dataset needed to use them)
+serve.py        the local app
+build_catalogue.py, sync_playlists.py, export_catalogue.py   command-line versions
+main.py, train_regression.py, build_harmony_features.py, build_calibration.py   training (needs DEAM)
+score_testsongs.py, compare_models.py, evaluate_*.py         check models against your own ratings
+gui.py          the original single-file desktop tool
 ```
 
 ---
@@ -155,7 +177,7 @@ score_testsongs.py, compare_models.py            check models against your own r
 - Real-time mood detection
 - Multimodal (lyrics + audio) mood detection
 - Multi-label emotion prediction
-- Classifying songs without an audio file on disk
+- Classifying a song from Spotify alone: playlist tracks without a file get at most an artist-based estimate
 
 ---
 
