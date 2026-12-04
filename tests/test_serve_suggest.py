@@ -98,4 +98,4 @@ def test_page_has_the_button(app):
     c.request("GET", "/")
     page = c.getresponse().read()
     c.close()
-    assert b"Songs I might like" in page and b"Create this playlist on Spotify" in page
+    assert b"Find similar songs" in page and b"Create playlist" in page
