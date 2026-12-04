@@ -3,9 +3,7 @@ import numpy as np
 import soundfile as sf
 from pathlib import Path
 
-# -------------------------------------------------------
 # 0.5-second sine wave
-# -------------------------------------------------------
 @pytest.fixture
 def short_sine_wave_file(tmp_path):
     """Generate a 0.5 second sine wave WAV file."""
@@ -17,9 +15,7 @@ def short_sine_wave_file(tmp_path):
     return str(file)
 
 
-# -------------------------------------------------------
 # 1-second silent audio
-# -------------------------------------------------------
 @pytest.fixture
 def empty_audio_file(tmp_path):
     """Generate a silent audio file."""
@@ -30,9 +26,7 @@ def empty_audio_file(tmp_path):
     return str(file)
 
 
-# -------------------------------------------------------
 # CORRUPTED AUDIO FIXTURE
-# -------------------------------------------------------
 @pytest.fixture
 def corrupted_audio_file(tmp_path):
     """
@@ -46,9 +40,7 @@ def corrupted_audio_file(tmp_path):
     return str(file)
 
 
-# -------------------------------------------------------
 # EXTREMELY SHORT CLIP FIXTURE (<5ms)
-# -------------------------------------------------------
 @pytest.fixture
 def tiny_audio_file(tmp_path):
     """
