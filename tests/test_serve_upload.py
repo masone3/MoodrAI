@@ -101,5 +101,5 @@ def test_page_has_the_drop_zone(app):
     c.request("GET", "/")
     page = c.getresponse().read()
     c.close()
-    assert b"Drop .mp3 or .wav files" in page and b"Choose folder" in page
+    assert b"Drop audio files or a folder" in page and b"Choose folder" in page
     assert server.token.encode() in page
