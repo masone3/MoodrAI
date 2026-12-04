@@ -35,9 +35,10 @@ APP_SNIPPET = r"""
 .action{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
   gap:var(--s1);min-height:96px;padding:var(--s4) var(--s5);border:1px solid var(--line-strong);
   border-radius:var(--r);background:var(--surface);color:var(--fg);font:inherit;text-align:left;
-  cursor:pointer;transition:border-color .15s,background .15s}
-.action:hover{border-color:var(--fg)}
+  cursor:pointer;transition:border-color .15s,background .15s,transform .15s ease}
+.action:hover{border-color:var(--fg);background-color:var(--hover)}
 .action[aria-pressed="true"]{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.action[aria-pressed="true"]:hover{background:var(--ink)}
 .action-title{font-size:1.125rem;font-weight:600}
 .action-sub{font-size:.875rem;opacity:.72}
 .picker{display:flex;gap:var(--s2);margin-top:var(--s3)}
@@ -101,15 +102,15 @@ const MAX_UPLOAD = __MAX_BYTES__;
     b.append(el("span", "action-title", title), el("span", "action-sub", sub));
     return b;
   };
-  const bClassify = action("Classify my playlist", "See the moods in one of your playlists");
-  const bSuggest = action("Songs I might like", "From your library, matched to a playlist's mood");
+  const bClassify = action("Classify playlist", "View its mood breakdown");
+  const bSuggest = action("Find similar songs", "Match your catalogue to a playlist");
   const actions = el("div", "actions");
   actions.append(bClassify, bSuggest);
   const picker = el("div", "picker");
   picker.hidden = true;
   const pick = el("select");
   pick.setAttribute("aria-label", "Choose a playlist");
-  const go = el("button", "btn primary", "Go");
+  const go = el("button", "btn primary", "Run");
   go.type = "button";
   picker.append(pick, go);
   const status = el("p", "status");
@@ -163,7 +164,7 @@ const MAX_UPLOAD = __MAX_BYTES__;
     go.textContent = m === "classify" ? "Classify" : "Find songs";
     reset();
     if (!playlists) {
-      status.textContent = "Loading your playlists… (the first time, Spotify may ask you to log in)";
+      status.textContent = "Loading playlists…";
       try {
         playlists = await api("/api/playlists");
         pick.replaceChildren(...playlists.map(p =>
@@ -174,7 +175,7 @@ const MAX_UPLOAD = __MAX_BYTES__;
       }
     }
     picker.hidden = false;
-    status.textContent = playlists.length ? "Choose a playlist." : "No playlists found in your Spotify library.";
+    status.textContent = playlists.length ? "Select a playlist." : "No playlists found.";
     pick.focus();
   }
   bClassify.onclick = () => choose("classify");
@@ -214,7 +215,7 @@ const MAX_UPLOAD = __MAX_BYTES__;
       } else {
         status.textContent = "Mood profile from " + basis + ". " + r.fitting + " of the other " +
           r.candidates + " songs in your catalogue fit it; here are the best " + r.picks.length + ".";
-        const make = el("button", "btn primary", "Create this playlist on Spotify");
+        const make = el("button", "btn primary", "Create playlist");
         make.type = "button";
         make.onclick = async () => {
           make.disabled = true;
@@ -268,13 +269,13 @@ const MAX_UPLOAD = __MAX_BYTES__;
   spLabel.append(spBox, " Match to Spotify");
   addbar.append(el("span", "eyebrow", "Add songs"), filesBtn, folderBtn, spLabel, stopBtn, filesIn, folderIn);
   const addStatus = el("p", "status",
-    "Your audio files stay on this computer. Only the filename, the scores and the Spotify match are saved.");
+    "Audio stays on this computer. Filenames, scores, and Spotify matches are saved.");
   addStatus.setAttribute("role", "status");
   document.querySelector(".tools").after(addbar, addStatus);
 
   const veil = el("div", "dropveil");
   veil.hidden = true;
-  veil.append(el("div", undefined, "Drop .mp3 or .wav files, or a whole folder, to add them"));
+  veil.append(el("div", undefined, "Drop audio files or a folder"));
   document.body.append(veil);
 
   let busy = false, stopped = false;
@@ -310,8 +311,7 @@ const MAX_UPLOAD = __MAX_BYTES__;
     all.filter(isAudio).forEach(f => { if (!byName.has(f.name)) byName.set(f.name, f); });
     if (!byName.size) { addStatus.textContent = "No .mp3 or .wav files in that selection."; return; }
     const names = [...byName.keys()];
-    addStatus.textContent = "Checking which of " + names.length + " songs are new…" +
-      (spBox.checked ? " (a Spotify login tab may open the first time)" : "");
+    addStatus.textContent = "Checking " + names.length + " songs…";
     const have = new Set((await api("/api/have", {names: names, spotify: spBox.checked})).have);
     const todo = names.filter(n => !have.has(n)).map(n => byName.get(n));
     const t = {added: 0, failed: 0, matchFailed: 0, skipped: names.length - todo.length, errors: []};
