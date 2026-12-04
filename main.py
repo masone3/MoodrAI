@@ -23,9 +23,7 @@ from codebase.cnn_model import (
     evaluate_cnn_calibration
 )
 
-# -----------------------------------------------------------
 # CNN training helper (augmentation only on train split)
-# -----------------------------------------------------------
 def train_cnn_model(annotations_path, audio_dir, label_type, save_path, epochs=10, batch_size=16, lr=1e-3):
     """Train CNN for given label type (valence or arousal)."""
     print(f"\n🎧 Starting CNN training for {label_type}...\n")
@@ -43,9 +41,7 @@ def train_cnn_model(annotations_path, audio_dir, label_type, save_path, epochs=1
         generator=torch.Generator().manual_seed(42)
     )
 
-    # -------------------------------
     # ✅ Balanced batch sampling
-    # -------------------------------
     # Compute sample weights as before
     labels = [dataset.items[i][1] for i in train_ds.indices]
     class_sample_counts = np.bincount(labels)
@@ -85,9 +81,7 @@ def train_cnn_model(annotations_path, audio_dir, label_type, save_path, epochs=1
 
 
 
-# -----------------------------------------------------------
 # Main entrypoint
-# -----------------------------------------------------------
 def main():
     parser = argparse.ArgumentParser(description="Moodr AI Training Entry Point")
     parser.add_argument("--model_type", type=str, choices=["logreg", "svm", "rf", "cnn", "all"], default="logreg")
@@ -102,9 +96,7 @@ def main():
     np.random.seed(42)
     torch.manual_seed(42)
 
-    # -------------------------------------------------------------------
     # Step 1: Load annotations + labels
-    # -------------------------------------------------------------------
     annotations = load_deam_annotations(args.annotations)
     df_labels = add_binary_labels(annotations)
     print(f"✅ Loaded {len(df_labels)} labeled tracks")
@@ -118,9 +110,7 @@ def main():
     }
     print("📊 Mood distribution:", q_counts)
 
-    # -------------------------------------------------------------------
     # Step 2: Load or extract features for scikit-learn models
-    # -------------------------------------------------------------------
     if args.model_type in ["logreg", "svm", "rf", "all"]:
         features_out = "data/DEAM/features.csv"
         if os.path.exists(features_out):
@@ -155,9 +145,7 @@ def main():
         plottedgraphs = "data/images"
         os.makedirs(plottedgraphs, exist_ok=True)
 
-        # -------------------------------------------------------------------
         # Step 3: Train requested sklearn model(s)
-        # -------------------------------------------------------------------
         def train_and_save(model_type):
             print(f"\n🚀 Training {model_type.upper()} models...\n")
 
@@ -211,9 +199,7 @@ def main():
         if args.model_type in ["rf", "all"]:
             train_and_save("rf")
 
-    # -------------------------------------------------------------------
     # Step 4: Train CNN (only if selected)
-    # -------------------------------------------------------------------
     if args.model_type in ["cnn", "all"]:
         train_cnn_model(
             args.annotations, args.audio_dir,
