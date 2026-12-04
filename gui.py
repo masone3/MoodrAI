@@ -36,9 +36,7 @@ class MusicMoodGUI:
         self.root.title("Moodr AI - Music Mood Classifier")
         self.root.geometry("1200x1350")
 
-        # -------------------------------
         # Simple custom grey–purple–white theme
-        # -------------------------------
         style = ttk.Style()
 
         # Set overall background
@@ -92,9 +90,7 @@ class MusicMoodGUI:
             arrowcolor=accent_purple
         )
 
-        # -------------------------------
         # Header
-        # -------------------------------
         title_label = ttk.Label(
             self.root,
             text="🎵 Moodr AI: Music Mood Classifier 🎵",
@@ -104,16 +100,12 @@ class MusicMoodGUI:
         )
         title_label.pack(pady=10)
 
-        # -------------------------------
         # File selection
-        # -------------------------------
         self.file_label = ttk.Label(self.root, text="No file selected")
         self.file_label.configure(background=root_bg, foreground=light_grey)
         self.file_label.pack(pady=10)
 
-        # -------------------------------
         # Model selection dropdown
-        # -------------------------------
         self.model_type_var = tk.StringVar(value="reg")
         model_label = ttk.Label(self.root, text="Select Model Type:")
         model_label.configure(background=root_bg, foreground=light_grey)
@@ -128,9 +120,7 @@ class MusicMoodGUI:
         self.model_selector.pack(pady=5)
         self.model_selector.bind("<<ComboboxSelected>>", self.apply_model_selection)
 
-        # -------------------------------
         # Buttons
-        # -------------------------------
         self.select_btn = ttk.Button(self.root, text="Select Audio File", command=self.select_file)
         self.select_btn.pack(pady=5)
 
@@ -149,9 +139,7 @@ class MusicMoodGUI:
         self.progress.pack(pady=10)
 
 
-        # -------------------------------
         # Output box
-        # -------------------------------
         self.output_box = tk.Text(
             self.root,
             height=14,
@@ -165,14 +153,10 @@ class MusicMoodGUI:
         )
         self.output_box.pack(pady=10)
 
-        # -------------------------------
         # Load initial models (default: Logreg)
-        # -------------------------------
         self.apply_model_selection()
 
-        # -------------------------------
         # Load training feature columns
-        # -------------------------------
         try:
             self.feature_cols = list(feature_columns())
             print(f"✅ GUI loaded {len(self.feature_cols)} training features")
@@ -180,9 +164,7 @@ class MusicMoodGUI:
             messagebox.showerror("Error", f"Could not load feature columns: {e}")
             self.feature_cols = None
 
-    # ------------------------------------------------------
     # Reload models based on selection
-    # ------------------------------------------------------
     def apply_model_selection(self, *args):
         self.model_type = self.model_type_var.get()
         print(f"🔄 Switching to model type: {self.model_type}")
@@ -217,9 +199,7 @@ class MusicMoodGUI:
                 messagebox.showerror("Error", f"Could not load CNN models: {e}")
 
 
-    # ------------------------------------------------------
     # File selection
-    # ------------------------------------------------------
     def select_file(self):
         filepath = filedialog.askopenfilename(filetypes=[("Audio files", "*.mp3 *.wav")])
         if filepath:
@@ -227,9 +207,7 @@ class MusicMoodGUI:
             self.file_label.config(text=os.path.basename(filepath))
             self.predict_btn.config(state=tk.NORMAL)
 
-    # ------------------------------------------------------
     # Prediction
-    # ------------------------------------------------------
     def predict_mood(self):
         if not hasattr(self, "filepath"):
             messagebox.showwarning("Warning", "Please select a file first.")
@@ -344,9 +322,7 @@ class MusicMoodGUI:
 
 
 
-    # ------------------------------------------------------
     # Visualization
-    # ------------------------------------------------------
     def show_valence_arousal_plot(self, valence, arousal):
         """Plot a song on the nine-mood map. Both axes run from 0 to 1."""
         if self.canvas:
@@ -385,9 +361,7 @@ class MusicMoodGUI:
         self.canvas.get_tk_widget().pack(pady=10)
 
 
-# ------------------------------------------------------
 # Main entry point
-# ------------------------------------------------------
 if __name__ == "__main__":
     root = tk.Tk()
     app = MusicMoodGUI(root)
