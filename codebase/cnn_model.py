@@ -43,9 +43,7 @@ except Exception as e:
     print(f"⚠️ Could not import data_loader due to error: {e}")
 
 
-# ---------------------------
 # Model Definition
-# ---------------------------
 class MusicMoodCNN(nn.Module):
     """
     CNN for valence/arousal prediction using mel spectrograms + global features.
@@ -97,9 +95,7 @@ class MusicMoodCNN(nn.Module):
         return self.fc2(x)
 
 
-# ---------------------------
 # Dataset Definition
-# ---------------------------
 class SpectrogramDataset(Dataset):
     """
     Dataset of mel spectrogram tensors, optional global features, and labels.
@@ -154,9 +150,7 @@ class SpectrogramDataset(Dataset):
         return S_tensor, gf_tensor, label_tensor
 
 
-# ---------------------------
 # Training & Evaluation
-# ---------------------------
 def train_epoch(model, loader, optimizer, criterion, device):
     model.train()
     total_loss, correct, total = 0, 0, 0
@@ -388,9 +382,7 @@ def train(model, train_loader, val_loader, epochs=10, lr=1e-3, device=None, save
     return model
 
 
-# ---------------------------
 # Dataset Builder
-# ---------------------------
 def build_file_label_list_from_annotations(annotations_csv: str, audio_dir: str, label_col: str = "valence_label"):
     df = data_loader_module.load_deam_annotations(annotations_csv)
     if label_col not in df.columns:
@@ -410,9 +402,7 @@ def build_file_label_list_from_annotations(annotations_csv: str, audio_dir: str,
     return pairs
 
 
-# ---------------------------
 # CLI / Main
-# ---------------------------
 def parse_args():
     p = argparse.ArgumentParser(description="Train a CNN on DEAM spectrograms.")
     p.add_argument("--annotations", type=str, required=True)
