@@ -1,7 +1,7 @@
 # *Moodr AI: an AI Music Mood Classifier*
 
 ## Product Logo
-![Image of the logo for the Moodr AI project, added in the Markdown, of a green geometric symbol with "Moodr AI AI Music Mood Classifier wrote underneath".](MoodrAI.png)
+![Image of the logo for the Moodr AI project, added in the Markdown, of a green geometric symbol with "Moodr AI AI Music Mood Classifier wrote underneath".](assets/moodrai.png)
 
 ## Description / Motivation
 
