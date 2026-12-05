@@ -1,7 +1,6 @@
-# codebase/features_extra.py
-
 import librosa
 import numpy as np
+
 
 def extract_audio_stats(y_or_path, sr=22050):
     try:
@@ -10,7 +9,6 @@ def extract_audio_stats(y_or_path, sr=22050):
         else:
             y = y_or_path
 
-        # Ensure y is not empty
         if y.size == 0:
             raise ValueError("Empty audio input")
 
@@ -24,7 +22,6 @@ def extract_audio_stats(y_or_path, sr=22050):
 
         arr = np.array([rms, float(np.squeeze(tempo)), flux, dyn_range], dtype=np.float32)
         return np.nan_to_num(arr)
-
     except Exception as e:
-        print(f"⚠️ Error extracting audio stats: {e}")
+        print(f"Error extracting audio stats: {e}")
         return np.zeros(4, dtype=np.float32)
