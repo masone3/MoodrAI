@@ -1,12 +1,3 @@
-"""
-gui.py - Tkinter GUI for Music Mood Classifier (Moodr AI)
----------------------------------------------------------
-Features:
-- Upload audio file
-- Extract features + predict mood (valence/arousal)
-- Visualize prediction on a valence–arousal quadrant map
-"""
-
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import torch
@@ -28,99 +19,45 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 class MusicMoodGUI:
     def __init__(self, root):
-        # Matplotlib figure placeholder
         self.figure = None
         self.canvas = None
-        
         self.root = root
         self.root.title("Moodr AI - Music Mood Classifier")
         self.root.geometry("1200x1350")
 
-        # Simple custom grey–purple–white theme
         style = ttk.Style()
-
-        # Set overall background
-        root_bg = "#2E2E2E"    # dark grey background
+        root_bg = "#2E2E2E"
         accent_purple = "#8A56AC"
         light_grey = "#F5F5F5"
         text_white = "#FFFFFF"
 
-        # Configure window background
         self.root.configure(bg=root_bg)
-
-        # Use 'clam' theme as base (better color support)
         style.theme_use("clam")
 
-        # General widget styling
-        style.configure(
-            ".",  # apply to all ttk widgets
-            background=root_bg,
-            foreground=text_white,
-            font=("Helvetica", 11),
-        )
+        style.configure(".", background=root_bg, foreground=text_white, font=("Helvetica", 11))
+        style.configure("TButton", background=accent_purple, foreground=text_white, padding=6, relief="flat", font=("Helvetica", 11, "bold"))
+        style.map("TButton", background=[("active", "#A678C0")])
+        style.configure("TLabel", background=root_bg, foreground=light_grey, font=("Helvetica", 11))
+        style.configure("TCombobox", fieldbackground="#3E3E3E", background="#3E3E3E", foreground=text_white, arrowcolor=accent_purple)
 
-        # Buttons
-        style.configure(
-            "TButton",
-            background=accent_purple,
-            foreground=text_white,
-            padding=6,
-            relief="flat",
-            font=("Helvetica", 11, "bold")
-        )
-        style.map(
-            "TButton",
-            background=[("active", "#A678C0")],  # lighter purple on hover
-        )
-
-        # Labels
-        style.configure(
-            "TLabel",
-            background=root_bg,
-            foreground=light_grey,
-            font=("Helvetica", 11)
-        )
-
-        # Combobox
-        style.configure(
-            "TCombobox",
-            fieldbackground="#3E3E3E",
-            background="#3E3E3E",
-            foreground=text_white,
-            arrowcolor=accent_purple
-        )
-
-        # Header
-        title_label = ttk.Label(
-            self.root,
-            text="🎵 Moodr AI: Music Mood Classifier 🎵",
-            font=("Helvetica", 16, "bold"),
-            foreground=accent_purple,
-            background=root_bg
-        )
+        title_label = ttk.Label(self.root, text="🎵 Moodr AI: Music Mood Classifier 🎵", font=("Helvetica", 16, "bold"), foreground=accent_purple, background=root_bg)
         title_label.pack(pady=10)
 
-        # File selection
         self.file_label = ttk.Label(self.root, text="No file selected")
         self.file_label.configure(background=root_bg, foreground=light_grey)
         self.file_label.pack(pady=10)
 
-        # Model selection dropdown
         self.model_type_var = tk.StringVar(value="reg")
         model_label = ttk.Label(self.root, text="Select Model Type:")
         model_label.configure(background=root_bg, foreground=light_grey)
         model_label.pack(pady=5)
 
         self.model_selector = ttk.Combobox(
-            self.root,
-            textvariable=self.model_type_var,
-            values=["reg", "ensemble", "logreg", "svm", "rf", "cnn"],
-            state="readonly"
+            self.root, textvariable=self.model_type_var, values=["reg", "ensemble", "logreg", "svm", "rf", "cnn"], state="readonly"
         )
         self.model_selector.pack(pady=5)
         self.model_selector.bind("<<ComboboxSelected>>", self.apply_model_selection)
 
-        # Buttons
         self.select_btn = ttk.Button(self.root, text="Select Audio File", command=self.select_file)
         self.select_btn.pack(pady=5)
 
@@ -130,44 +67,26 @@ class MusicMoodGUI:
         self.compare_btn = ttk.Button(self.root, text="Compare All Models", command=self.compare_all_models)
         self.compare_btn.pack(pady=5)
 
-        self.progress = ttk.Progressbar(
-            self.root,
-            orient="horizontal",
-            mode="determinate",
-            length=300
-        )
+        self.progress = ttk.Progressbar(self.root, orient="horizontal", mode="determinate", length=300)
         self.progress.pack(pady=10)
 
-
-        # Output box
         self.output_box = tk.Text(
-            self.root,
-            height=14,
-            width=50,
-            bg="#3A3A3A",       # dark grey field
-            fg=text_white,
-            insertbackground=text_white,  # cursor color
-            relief="flat",
-            padx=10,
-            pady=5
+            self.root, height=14, width=50, bg="#3A3A3A", fg=text_white, insertbackground=text_white, relief="flat", padx=10, pady=5
         )
         self.output_box.pack(pady=10)
 
-        # Load initial models (default: Logreg)
         self.apply_model_selection()
 
-        # Load training feature columns
         try:
             self.feature_cols = list(feature_columns())
-            print(f"✅ GUI loaded {len(self.feature_cols)} training features")
+            print(f"GUI loaded {len(self.feature_cols)} training features")
         except Exception as e:
             messagebox.showerror("Error", f"Could not load feature columns: {e}")
             self.feature_cols = None
 
-    # Reload models based on selection
     def apply_model_selection(self, *args):
         self.model_type = self.model_type_var.get()
-        print(f"🔄 Switching to model type: {self.model_type}")
+        print(f"Switching to model type: {self.model_type}")
 
         if self.model_type in ["logreg", "svm", "rf"]:
             with open(f"models/{self.model_type}_valence_model.pkl", "rb") as f:
@@ -178,13 +97,12 @@ class MusicMoodGUI:
                 self.arousal_model = pickle.load(f)
             with open(f"models/{self.model_type}_arousal_scaler.pkl", "rb") as f:
                 self.arousal_scaler = pickle.load(f)
-            print(f"✅ Loaded {self.model_type.upper()} models and scalers successfully.")
+            print(f"Loaded {self.model_type.upper()} models and scalers successfully.")
 
         elif self.model_type == "cnn":
             try:
                 self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-                # Load valence and arousal CNNs
                 self.valence_model = MusicMoodCNN(num_classes=2)
                 self.valence_model.load_state_dict(torch.load("models/cnn_valence_model.pth", map_location=self.device))
                 self.valence_model.to(self.device).eval()
@@ -194,12 +112,10 @@ class MusicMoodGUI:
                 self.arousal_model.to(self.device).eval()
 
                 self.extract_mel_spectrogram = extract_mel_spectrogram
-                print("✅ CNN models loaded successfully.")
+                print("CNN models loaded successfully.")
             except Exception as e:
                 messagebox.showerror("Error", f"Could not load CNN models: {e}")
 
-
-    # File selection
     def select_file(self):
         filepath = filedialog.askopenfilename(filetypes=[("Audio files", "*.mp3 *.wav")])
         if filepath:
@@ -207,7 +123,6 @@ class MusicMoodGUI:
             self.file_label.config(text=os.path.basename(filepath))
             self.predict_btn.config(state=tk.NORMAL)
 
-    # Prediction
     def predict_mood(self):
         if not hasattr(self, "filepath"):
             messagebox.showwarning("Warning", "Please select a file first.")
@@ -231,9 +146,7 @@ class MusicMoodGUI:
             self.output_box.insert(tk.END, f"Arousal (0=Low, 1=High): {arousal_prob:.2f}\n")
             self.output_box.insert(tk.END, f"Mood: {result.mood}\n")
             if result.borderline:
-                self.output_box.insert(
-                    tk.END, "(borderline: close to a neighboring mood)\n"
-                )
+                self.output_box.insert(tk.END, "(borderline: close to a neighboring mood)\n")
             self.progress.stop()
 
             with open("prediction_history.csv", "a") as log:
@@ -260,13 +173,11 @@ class MusicMoodGUI:
                 r = predict_track(self.filepath, name)
                 scores[name] = (r.valence, r.arousal)
             except Exception as e:
-                print(f"⚠️ Skipping {name}: {e}")
+                print(f"Skipping {name}: {e}")
                 failed.append(name)
             self.progress["value"] = i
             self.root.update_idletasks()
 
-        # The ensemble is the average of the four classifiers (same definition as predict.py),
-        # so it needs no extra audio processing.
         if all(m in scores for m in MODEL_TYPES):
             scores[ENSEMBLE] = (
                 float(np.mean([scores[m][0] for m in MODEL_TYPES])),
@@ -274,8 +185,7 @@ class MusicMoodGUI:
             )
 
         order = [REG, ENSEMBLE, *MODEL_TYPES]
-        results = [(n.upper(), *scores[n], classify_mood(*scores[n]))
-                   for n in order if n in scores]
+        results = [(n.upper(), *scores[n], classify_mood(*scores[n])) for n in order if n in scores]
         if not results:
             messagebox.showerror("Comparison Error", "No model could classify this file.")
             return
@@ -320,31 +230,24 @@ class MusicMoodGUI:
         self.canvas.draw()
         self.canvas.get_tk_widget().pack(pady=10)
 
-
-
-    # Visualization
     def show_valence_arousal_plot(self, valence, arousal):
-        """Plot a song on the nine-mood map. Both axes run from 0 to 1."""
         if self.canvas:
             self.canvas.get_tk_widget().destroy()
 
         fig, ax = plt.subplots(figsize=(4, 4))
-        edges = [0.0, *CUTS, 1.0]            # 0, 1/3, 2/3, 1
+        edges = [0.0, *CUTS, 1.0]
         bands = ["low", "mid", "high"]
-        for i, v_band in enumerate(bands):       # columns: valence, darker to brighter
-            for j, a_band in enumerate(bands):   # rows: arousal, calmer to more energetic
+        for i, v_band in enumerate(bands):
+            for j, a_band in enumerate(bands):
                 mood = GRID[(a_band, v_band)]
-                ax.fill_between([edges[i], edges[i + 1]], edges[j], edges[j + 1],
-                                color=COLORS.get(mood, "gray"), alpha=0.28, linewidth=0)
-                ax.text((edges[i] + edges[i + 1]) / 2, (edges[j] + edges[j + 1]) / 2,
-                        mood, ha="center", va="center", fontsize=9, weight="bold")
+                ax.fill_between([edges[i], edges[i + 1]], edges[j], edges[j + 1], color=COLORS.get(mood, "gray"), alpha=0.28, linewidth=0)
+                ax.text((edges[i] + edges[i + 1]) / 2, (edges[j] + edges[j + 1]) / 2, mood, ha="center", va="center", fontsize=9, weight="bold")
         for cut in CUTS:
             ax.axvline(cut, color="black", linewidth=0.8)
             ax.axhline(cut, color="black", linewidth=0.8)
 
         ax.scatter(valence, arousal, color="black", s=80, zorder=5)
-        ax.annotate("this song", (valence, arousal), textcoords="offset points",
-                    xytext=(6, 6), fontsize=8, weight="bold")
+        ax.annotate("this song", (valence, arousal), textcoords="offset points", xytext=(6, 6), fontsize=8, weight="bold")
 
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
@@ -361,7 +264,6 @@ class MusicMoodGUI:
         self.canvas.get_tk_widget().pack(pady=10)
 
 
-# Main entry point
 if __name__ == "__main__":
     root = tk.Tk()
     app = MusicMoodGUI(root)
