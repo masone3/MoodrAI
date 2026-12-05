@@ -17,6 +17,7 @@ from codebase.moods import BORDERLINE_MARGIN, GRID
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 LOGO_NAME = "moodraiclear"
+LIGHT_LOGO_NAME = "moodraiclearlight"
 ICON_NAME = "moodraim"
 IMAGE_EXTS = {".png", ".webp"}
 
@@ -128,12 +129,28 @@ def render_page(conn, assets_dir=ASSETS):
         find_asset(assets_dir, LOGO_NAME),
         LOGO_MAX_HEIGHT,
     )
+    light_logo = asset_uri(
+        find_asset(assets_dir, LIGHT_LOGO_NAME),
+        LOGO_MAX_HEIGHT,
+    )
     icon = asset_uri(
         find_asset(assets_dir, ICON_NAME),
         ICON_MAX_HEIGHT,
     )
 
-    show_text = SHOW_TITLE_TEXT or not logo
+    show_text = SHOW_TITLE_TEXT or not (logo or light_logo)
+
+    if logo and light_logo:
+        logo_tag = (
+            f'<img class="logo" data-theme="light" src="{light_logo}" alt="">'
+            f'<img class="logo" data-theme="dark" src="{logo}" alt="">'
+        )
+    else:
+        logo_tag = (
+            f'<img class="logo" src="{light_logo or logo}" alt="">'
+            if light_logo or logo
+            else ""
+        )
     data = json.dumps(
         song_rows(conn),
         ensure_ascii=False,
@@ -151,9 +168,7 @@ def render_page(conn, assets_dir=ASSETS):
         )
         .replace(
             "__LOGO_TAG__",
-            f'<img class="logo" src="{logo}" alt="">'
-            if logo
-            else "",
+            logo_tag,
         )
         .replace(
             "__LOGO_ONLY__",
@@ -180,21 +195,21 @@ __ICON_TAG__
 <style>
 :root {
   color-scheme: light dark;
-  --bg: #fafaf9;
-  --surface: #ffffff;
-  --fg: #1c1917;
-  --muted: #6b6560;
-  --line: #e7e5e0;
-  --line-strong: #d3d0ca;
-  --ink: #1c1917;
-  --on-ink: #fafaf9;
+  --surface: #f8fafb;
   --focus: #2563eb;
-  --selected-bg: #f1e6cf;
-  --selected-fg: #1c1917;
-  --mood-left-glow: rgba(241, 230, 207, .08);
-  --mood-right-glow: rgba(224, 166, 103, .08);
-  --grid: rgba(28, 25, 23, .05);
-  --hover: rgba(28, 25, 23, .04);
+  --selected-bg: #3b2f25;
+  --selected-fg: #f1e6cf;
+  --bg: #f0f3f4;
+  --fg: #16181d;
+  --muted: #5b6270;
+  --line: #e3e6ea;
+  --line-strong: #cdd2d9;
+  --ink: #16181d;
+  --on-ink: #f3f4f6;
+  --mood-left-glow: rgba(71, 85, 105, .06);
+  --mood-right-glow: rgba(59, 47, 37, .05);
+  --grid: rgba(22, 24, 29, .05);
+  --hover: #dce6eb;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo,
           Consolas, "Liberation Mono", monospace;
   --s1: 4px;
@@ -219,6 +234,10 @@ __ICON_TAG__
     --ink: #f3f1ed;
     --on-ink: #131211;
     --focus: #7db0ff;
+    --selected-bg: #f1e6cf;
+    --selected-fg: #1c1917;
+    --mood-left-glow: rgba(241, 230, 207, .08);
+    --mood-right-glow: rgba(224, 166, 103, .08);
     --grid: rgba(243, 241, 237, .055);
     --hover: rgba(243, 241, 237, .05);
   }
@@ -288,9 +307,25 @@ main {
   height: clamp(64px, 10vw, 96px);
 }
 
+.logo[data-theme="dark"] {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .logo[data-theme="light"] {
+    display: none;
+  }
+
+  .logo[data-theme="dark"] {
+    display: block;
+  }
+}
+
 .brand[data-logo-only="true"] .logo {
   width: auto;
-  height: 350px !important;
+  height: auto;
+  max-width: 100%;
+  max-height: 350px;
 }
 
 h1 {
@@ -450,8 +485,6 @@ select {
 
 section[aria-labelledby="map-h"] {
   margin-top: var(--s6);
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
 }
 
 .cell {
@@ -619,6 +652,8 @@ section[aria-labelledby="map-h"] {
   letter-spacing: .08em;
   text-align: center;
   text-transform: uppercase;
+  position: relative;
+  z-index: 1;
 }
 
 #new-wrap {
@@ -713,15 +748,19 @@ section[aria-labelledby="map-h"] {
 </main>
 
 <footer class="site-footer">
-  &copy; 2026 Easton Mason. All rights reserved.
+  &copy; 2026 Easton Mason · MIT License
 </footer>
 
 <script>
 const D = __DATA__;
 const LAYOUT = __LAYOUT__;
 const COLORS = __COLORS__;
-const DEFAULT_PIXEL_RGB = "241, 230, 207";
-const DEFAULT_HIGHLIGHT_RGB = "224, 166, 103";
+const darkMode = matchMedia("(prefers-color-scheme: dark)");
+const DEFAULTS = {
+  dark: {pixel: "241, 230, 207", highlight: "224, 166, 103", left: ".08", right: ".08"},
+  light: {pixel: "71, 85, 105", highlight: "59, 47, 37", left: ".06", right: ".05"},
+};
+const themeDefaults = () => (darkMode.matches ? DEFAULTS.dark : DEFAULTS.light);
 
 const PLAY =
   '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">' +
@@ -730,8 +769,8 @@ const PLAY =
 
 let mood = null;
 let q = "";
-let pixelRgb = DEFAULT_PIXEL_RGB;
-let highlightRgb = DEFAULT_HIGHLIGHT_RGB;
+let pixelRgb = themeDefaults().pixel;
+let highlightRgb = themeDefaults().highlight;
 
 const $ = id => document.getElementById(id);
 
@@ -758,17 +797,14 @@ const dot = moodName => {
 function setMoodAccent(moodName) {
   const hex = COLORS[moodName];
 
-  if (!hex) {
-    pixelRgb = DEFAULT_PIXEL_RGB;
-    highlightRgb = DEFAULT_HIGHLIGHT_RGB;
+    if (!hex) {
+    const d = themeDefaults();
+    pixelRgb = d.pixel;
+    highlightRgb = d.highlight;
     document.documentElement.style.setProperty(
-      "--mood-left-glow",
-      "rgba(241, 230, 207, .08)",
-    );
+      "--mood-left-glow", `rgba(${d.pixel}, ${d.left})`);
     document.documentElement.style.setProperty(
-      "--mood-right-glow",
-      "rgba(224, 166, 103, .08)",
-    );
+      "--mood-right-glow", `rgba(${d.highlight}, ${d.right})`);
     return;
   }
 
@@ -993,6 +1029,8 @@ function resizeBg() {
   }
 }
 
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
 function drawBg(time = 0) {
   ctx.clearRect(0, 0, innerWidth, innerHeight);
 
@@ -1019,7 +1057,9 @@ function drawBg(time = 0) {
     );
   }
 
-  requestAnimationFrame(drawBg);
+  if (!reducedMotion.matches) {
+    requestAnimationFrame(drawBg);
+  }
 }
 
 addEventListener("resize", resizeBg);
@@ -1029,6 +1069,7 @@ addEventListener("pointermove", event => {
   mouse.y = event.clientY;
 });
 
+darkMode.addEventListener("change", render);
 resizeBg();
 requestAnimationFrame(drawBg);
 render();
