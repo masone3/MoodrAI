@@ -73,14 +73,24 @@ def test_header_is_centred_with_no_generated_date_or_style_menu(conn, tmp_path):
 
 
 def test_logo_and_icon_are_found_ignoring_case_and_punctuation_and_downscaled(conn, tmp_path):
-    png(tmp_path / "MoodrAI-Clear.png", (1200, 600))
-    png(tmp_path / "MOODRAIM.PNG", (500, 500))
+    lh, ih = catalogue_page.LOGO_MAX_HEIGHT, catalogue_page.ICON_MAX_HEIGHT
+    png(tmp_path / "MoodrAI-Clear.png", (4 * lh, 2 * lh))   # twice too tall, 2:1
+    png(tmp_path / "MOODRAIM.PNG", (2 * ih, 2 * ih))
     page = render_page(conn, assets_dir=tmp_path)
     logo, icon = logo_of(page), icon_of(page)
-    assert logo.size == (480, 240)
+    assert logo.size == (2 * lh, lh)
     assert logo.getpixel((0, 0))[3] == 0                                  # transparency is kept
     assert logo.getpixel((logo.width // 2, logo.height // 2))[3] == 255   # and the symbol is opaque
-    assert icon.size == (64, 64)
+    assert icon.size == (ih, ih)
+
+
+def test_title_text_is_hidden_when_the_logo_carries_the_name(conn, tmp_path, monkeypatch):
+    png(tmp_path / "moodraiclear.png", (200, 100))
+    page = render_page(conn, assets_dir=tmp_path)
+    assert '<h1 class="sr">Moodr AI</h1>' in page and 'data-logo-only="true">' in page
+    monkeypatch.setattr(catalogue_page, "SHOW_TITLE_TEXT", True)
+    page = render_page(conn, assets_dir=tmp_path)
+    assert "<h1>Moodr AI</h1>" in page and 'data-logo-only="false">' in page
 
 
 def test_small_images_are_not_enlarged(conn, tmp_path):
@@ -93,15 +103,6 @@ def test_missing_or_broken_assets_do_not_break_the_page(conn, tmp_path):
     page = render_page(conn, assets_dir=tmp_path)
     assert 'rel="icon"' not in page and 'class="logo"' not in page
     assert "<h1>Moodr AI</h1>" in page                    # the name stays visible without a logo
-
-
-def test_title_text_is_hidden_when_the_logo_carries_the_name(conn, tmp_path, monkeypatch):
-    png(tmp_path / "moodraiclear.png", (200, 100))
-    page = render_page(conn, assets_dir=tmp_path)
-    assert '<h1 class="sr">Moodr AI</h1>' in page and 'data-logo-only="true"' in page
-    monkeypatch.setattr(catalogue_page, "SHOW_TITLE_TEXT", True)
-    page = render_page(conn, assets_dir=tmp_path)
-    assert "<h1>Moodr AI</h1>" in page and 'data-logo-only="false"' in page
 
 
 def test_the_nine_mood_colours_are_unchanged(conn):
