@@ -1,11 +1,3 @@
-"""
-predict.py
-----------
-Headless prediction: audio file in, valence/arousal/mood out.
-No Tkinter, so the GUI, tests, and later the Spotify/catalogue code can all use it.
-"""
-from __future__ import annotations
-
 import pickle
 from dataclasses import dataclass
 from functools import lru_cache
@@ -28,40 +20,37 @@ MODEL_TYPES = SKLEARN_MODELS + ("cnn",)
 REG = "reg"
 ENSEMBLE = "ensemble"
 ALL_TYPES = MODEL_TYPES + (REG, ENSEMBLE)
-AXES = ("valence", "arousal")
 
 
 @dataclass(frozen=True)
 class Prediction:
-    valence: float      # 0..1 (probability of "high", or percentile for the reg model)
-    arousal: float      # 0..1
-    mood: str           # one of the nine names in moods.py
-    margin: float       # distance to the nearest mood boundary
+    valence: float
+    arousal: float
+    mood: str
+    margin: float
     model_type: str
 
     @property
     def borderline(self) -> bool:
         return self.margin < BORDERLINE_MARGIN
 
+
 @lru_cache(maxsize=None)
 def feature_columns():
-    """The feature names, in the order the classifiers were trained on."""
     return tuple(json.loads(FEATURE_COLUMNS_JSON.read_text(encoding="utf-8")))
+
 
 @lru_cache(maxsize=None)
 def load_sklearn_models(model_type: str):
-    """Load the valence/arousal models and scalers once, then reuse them."""
     def _load(name):
         with open(MODELS_DIR / name, "rb") as f:
             return pickle.load(f)
 
     bundle = {
-        axis: (_load(f"{model_type}_{axis}_model.pkl"),
-               _load(f"{model_type}_{axis}_scaler.pkl"))
-        for axis in AXES
+        axis: (_load(f"{model_type}_{axis}_model.pkl"), _load(f"{model_type}_{axis}_scaler.pkl"))
+        for axis in ("valence", "arousal")
     }
-    scaler = bundle["valence"][1]
-    columns = getattr(scaler, "feature_names_in_", None)
+    columns = getattr(bundle["valence"][1], "feature_names_in_", None)
     if columns is None:
         columns = feature_columns()
     return bundle, list(columns)
@@ -74,11 +63,9 @@ def load_cnn_models():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models = {}
-    for axis in AXES:
+    for axis in ("valence", "arousal"):
         model = MusicMoodCNN(num_classes=2)
-        model.load_state_dict(
-            torch.load(MODELS_DIR / f"cnn_{axis}_model.pth", map_location=device)
-        )
+        model.load_state_dict(torch.load(MODELS_DIR / f"cnn_{axis}_model.pth", map_location=device))
         models[axis] = model.to(device).eval()
     return models, device
 
@@ -89,7 +76,7 @@ def load_regression_models():
         with open(MODELS_DIR / name, "rb") as f:
             return pickle.load(f)
 
-    models = {axis: _load(f"reg_rf_{axis}.pkl") for axis in AXES}
+    models = {axis: _load(f"reg_rf_{axis}.pkl") for axis in ("valence", "arousal")}
     return models, _load("reg_reference.pkl")
 
 
@@ -97,6 +84,7 @@ def _predict_sklearn(path: str, model_type: str, feats: dict | None = None):
     bundle, columns = load_sklearn_models(model_type)
     if feats is None:
         feats = extract_features(path)
+
     X = pd.DataFrame([feats]).reindex(columns=columns, fill_value=0)
 
     probs = {}
@@ -127,9 +115,9 @@ def _predict_cnn(path: str):
 
 
 def _predict_regression(path: str):
-    """Predict 1-9 scores, then convert each to a 0..1 percentile among DEAM songs."""
     models, reference = load_regression_models()
     feats = {**extract_features(path), **extract_harmony_features(path)}
+
     out = {}
     for axis, pipe in models.items():
         X = pd.DataFrame([feats]).reindex(columns=list(pipe.feature_names_in_), fill_value=0)
@@ -139,17 +127,16 @@ def _predict_regression(path: str):
 
 
 def _predict_ensemble(path: str):
-    """Average the four classifiers' scores into one valence and one arousal."""
-    feats = extract_features(path)  # computed once, shared by the three sklearn models
+    feats = extract_features(path)
     scores = [_predict_sklearn(path, m, feats) for m in SKLEARN_MODELS]
     scores.append(_predict_cnn(path))
+
     valence = float(np.mean([s[0] for s in scores]))
     arousal = float(np.mean([s[1] for s in scores]))
     return valence, arousal
 
 
 def predict_track(path: str, model_type: str = ENSEMBLE) -> Prediction:
-    """Classify one audio file. This is the function the rest of the project calls."""
     if model_type not in ALL_TYPES:
         raise ValueError(f"Unknown model_type {model_type!r}; choose from {ALL_TYPES}")
     if not Path(path).is_file():
