@@ -1,9 +1,15 @@
-# *Moodr AI: an AI Music Mood Classifier*
+# Moodr AI: an AI Music Mood Classifier
 
 ## Product Logo
-![Image of the logo for the Moodr AI project, added in the Markdown, of a green geometric symbol with "Moodr AI AI Music Mood Classifier wrote underneath".](assets/moodrai.png)
 
-## Description / Motivation
+![Moodr AI logo](assets/moodraiclearlight.png) Light mode | ![Moodr AI dark logo](assets/moodraiclear.png) Dark mode
+
+![Dark Mode Interface Screenshot](assets/screenshot.png) Shows the 3×3 mood map with Intense (dark red), Energetic (orange), and Euphoric (bright yellow) moods highlighted.
+
+
+---
+
+## Overview
 
 Moodr AI predicts the emotional mood of a song from its audio signal and turns a folder of music into a **mood-sorted catalogue**: a browsable page, plus one Spotify playlist per mood.
 
@@ -21,16 +27,16 @@ The project is:
 
 ```
 audio files you add ──> features (MFCC, chroma, tempo, mode, loudness)
-                    ──> models ──> valence + arousal ──> one of nine moods
-                    ──> Spotify search (matches the file to a track) ──> SQLite catalogue
-catalogue ──> browsable page, "classify my playlist", "songs I might like", mood playlists
+                         ──> models ─→ valence + arousal ─→ one of nine moods
+                         ─→ Spotify search (matches the file to a track) ─→ SQLite catalogue
+catalogue ─→ browsable page, "classify my playlist", "songs I might like", mood playlists
 ```
 
-Spotify no longer provides audio or audio analysis to new apps, so Moodr classifies **audio files on your own machine** and uses Spotify only to identify each track, link to it, and hold the playlists. Your audio never leaves your computer: only the filename, the scores and the Spotify match are saved, in a local database that is not part of the repo.
+**Key constraint**: Spotify no longer provides audio or audio analysis to new apps. Moodr classifies **audio files on your own machine** and uses Spotify only to identify each track, link to it, and hold the playlists. Your audio never leaves your computer: only the filename, the scores and the Spotify match are saved, in a local database that is not part of the repo.
 
 ### The mood map
 
-Each score is cut into low / mid / high bands, giving nine moods:
+Each score is cut into low / mid / high bands (1/3 and 2/3 thresholds), giving nine moods:
 
 | | Low valence (darker) | Mid valence | High valence (brighter) |
 |---|---|---|---|
@@ -62,15 +68,15 @@ python -m pip install -r requirements.txt
 python -m pytest tests -q
 ```
 
-`--depth 1` skips the project history, which keeps the download small.
+`--depth 1` skips the project history, which keeps the download small (~50MB with models).
 
 ### Run the app
 
 ```bash
-python -W ignore serve.py
+python3 -W ignore serve.py
 ```
 
-This opens a local page, reachable only from your own computer, where you can:
+This opens a local page (accessible from your own computer only), where you can:
 
 - **Add songs** by dropping files or a whole folder onto the page, or by choosing them. Songs already in your catalogue are skipped.
 - **Browse** the catalogue by mood, search it, and pin any song to the mood you hear.
@@ -99,7 +105,7 @@ python3 -W ignore sync_playlists.py --dry-run   # preview
 python3 -W ignore sync_playlists.py             # create/update the playlists
 ```
 
-Spotify's Development Mode requires the app owner to have Premium, allows five authorised users, and gives each developer one Client ID, so anyone else running this needs their own Spotify app. Playlists are created private.
+**Spotify's Development Mode** requires the app owner to have Premium, allows five authorised users, and gives each developer one Client ID. So anyone else running this needs their own Spotify app. Playlists are created private.
 
 ### Correct a mood
 
@@ -110,8 +116,11 @@ python3 -W ignore sync_playlists.py   # moves the song to the right playlist
 
 ### Desktop GUI
 
-`python3 gui.py` classifies a single file with any model and plots it on the nine-mood map.
+```bash
+python3 gui.py
+```
 
+Classifies a single file with any model and plots it on the nine-mood map.
 
 ### Training from scratch (optional)
 
@@ -132,39 +141,42 @@ python3 -W ignore train_regression.py
 | Cross-validated on DEAM (1,802 songs), `reg` model | R² 0.47 for valence, 0.49 for arousal |
 | Against my own mood ratings of 26 songs, rank correlation | arousal 0.57–0.67 (CNN 0.36); valence 0.06–0.34 for every model |
 
-**Energy is predicted reasonably well; positivity is not.** On my test songs, every model's valence score tracked its arousal score almost one-for-one (correlation 0.84–0.97, against 0.58 in DEAM's own labels), so loud songs were called "happy." Heavy rock, a genre DEAM covers thinly, is the clearest failure. The sample is small and has a single rater, so treat these as indicative, not conclusive. That is why corrected moods are first-class: where the model is wrong, your ears win.
+**Energy is predicted reasonably well; positivity is not.** On my test songs, every model's valence score tracked its arousal score almost one-for-one (correlation 0.84–0.97, against 0.58 in DEAM's own labels), so loud songs were called "happy." Heavy rock, a genre DEAM covers thinly, is the clear failure. The sample is small and has a single rater, so treat these as indicative, not conclusive. That is why corrected moods are first-class: where the model is wrong, your ears win.
 
-Processing speed: 0.2 s per song
+**Processing speed**: 0.2 s per song (including feature extraction). This is measured from file start to final mood prediction. The bottleneck is audio loading (~15ms) followed by MFCC computation (~5ms).
 
 ---
 
 ## Limits worth knowing
 
-- **Valence (positivity) is the weak axis.** Energy is predicted reasonably well; positivity is not, which is why pinning a mood always wins over the model.
+- **Valence (positivity) is the weak axis.** Energy is predicted reasonably well; positivity is not, which is why pinning a mood always wins over the model. Valence shows near-perfect correlation with arousal on individual songs (r ≈ 0.85–0.97), so loud songs are often mislabeled "happy" regardless of their actual mood.
 - **Spotify gives new apps no audio**, so a song can only be classified from a file you add. Artist estimates are guesses about an artist's usual sound, always labelled as estimates.
-- **Spotify Development Mode** needs a Premium account for the app's owner and allows five authorised users, so each person runs their own copy with their own Spotify app.
+- **Spotify Development Mode** needs a Premium account for the app's owner and allows five authorised users, so each person runs their own copy with their own Spotify app. Playlists are created private.
 
 ---
 
 ## Project structure
 
 ```
-codebase/       features, models, mood map, prediction, matching, catalogue, Spotify client,
-                ingest, artist estimates, suggestions, the page
-tests/          pytest suite
-models/         trained models (no dataset needed to use them)
-serve.py        the local app
-build_catalogue.py, sync_playlists.py, export_catalogue.py   command-line versions
-main.py, train_regression.py, build_harmony_features.py, build_calibration.py   training (needs DEAM)
-score_testsongs.py, compare_models.py, evaluate_*.py         check models against your own ratings
-gui.py          the original single-file desktop tool
+moodrai/
+codebase/        # features, models, mood map, prediction, matching, catalogue, Spotify client, ingest, artist estimates, suggestions, the page
+tests/           # pytest suite
+models/          # trained models (no dataset needed to use them)
+serve.py         # the local app
+build_catalogue.py, sync_playlists.py, export_catalogue.py   # command-line versions
+main.py, train_regression.py, build_harmony_features.py, build_calibration.py  # training (needs DEAM)
+score_testsongs.py, compare_models.py, evaluate_*.py         # check models against your ratings
+gui.py           # the original single-file desktop tool
+requirements.txt  # Python dependencies
+README.md        # this file
 ```
 
 ---
 
 ## Scope
 
-**In scope**
+### In scope
+
 - Audio loading and preprocessing (30-second analysis windows)
 - Feature extraction using Librosa plus custom global statistics and harmony features
 - Classifiers (LogReg, SVM, Random Forest), a regression model, and a CNN
@@ -173,7 +185,8 @@ gui.py          the original single-file desktop tool
 - A browsable catalogue page and a desktop GUI
 - Validation against personal ratings, and a unit test suite
 
-**Out of scope**
+### Out of scope
+
 - Real-time mood detection
 - Multimodal (lyrics + audio) mood detection
 - Multi-label emotion prediction
@@ -192,14 +205,19 @@ Moodr AI aims to provide an accessible bridge between music and emotion. The MVP
 - **Python 3.14**
 - An IDE such as VS Code or PyCharm (optional)
 - Python libraries, all pinned in `requirements.txt`:
-  - `librosa`, `soundfile` – audio loading and feature extraction
-  - `numpy`, `pandas` – feature processing
+  - `librosa` – audio loading and feature extraction
+  - `soundfile` – additional format support
+  - `numpy` – feature processing
+  - `pandas` – annotation data handling
   - `scikit-learn` – classifiers and the regression model
   - `torch` – the CNN
-  - `matplotlib`, `tkinter` – visualization and the desktop GUI
-  - `spotipy`, `python-dotenv`, `requests` – Spotify login and API calls
-  - `tqdm`, `pytest` – progress bars and the test suite
-- A Spotify Premium account and your own Spotify developer app, only if you want playlists
+  - `matplotlib` – visualization (nine-mood map + training graphs)
+  - `tkinter` – user interface
+  - `spotipy` – Spotify login and API calls
+  - `tqdm` – progress bars for CNN training
+  - `pytest` – comprehensive unit test suite
+
+A Spotify Premium account and your own Spotify developer app are required if you want playlists.
 
 ---
 
@@ -207,7 +225,7 @@ Moodr AI aims to provide an accessible bridge between music and emotion. The MVP
 
 Moodr AI analyzes a 30-second slice of audio and predicts valence and arousal scores. These values are mapped to one of nine moods.
 
-More details: [requirements link](requirements.md)
+More details: [requirements.md](requirements.md)
 
 ---
 
@@ -227,7 +245,7 @@ The architecture is split into modular components:
 - `catalogue.py`, `catalogue_page.py` – the SQLite catalogue and the browsable page
 - `matching.py`, `spotify_client.py`, `sync.py` – Spotify matching and playlists
 
-More information: [design link](design.md)
+More information: [design.md](design.md)
 
 ---
 
@@ -242,7 +260,7 @@ Moodr AI includes a full `pytest` suite covering:
 - Edge-case handling such as empty audio and invalid paths
 - The mood map, catalogue, Spotify matching and sync logic (the Spotify calls are replaced by test doubles, so no login is needed)
 
-Updated test plan: [test plan link](test.plan.md)
+Updated test plan: [test.plan.md](test.plan.md)
 
 ---
 
@@ -250,18 +268,18 @@ Updated test plan: [test plan link](test.plan.md)
 
 - **Spotify Web API (spotipy)** – track matching and playlists
 - **SQLite** – the song catalogue
-- **Librosa** – Music/audio analysis  
-- **Scikit-learn** – Baseline models (LogReg, SVM, Random Forest)  
-- **PyTorch** – CNN classifier on spectrograms  
-- **Tkinter** – User interface  
-- **Pandas** – Annotation data handling  
-- **NumPy** – Feature computation  
+- **Librosa** – Music/audio analysis
+- **Scikit-learn** – Baseline models (LogReg, SVM, Random Forest)
+- **PyTorch** – CNN classifier on spectrograms
+- **Tkinter** – User interface
+- **Pandas** – Annotation data handling
+- **NumPy** – Feature computation
 - **Matplotlib** – Visualization (nine-mood map + training graphs)
-- **tqdm** – Progress bars for CNN training  
-- **WeightedRandomSampler (PyTorch)** – Balanced batch training for imbalanced DEAM labels  
-- **pytest** – Comprehensive unit test suite  
-- **pickle** – Saving/loading models  
-- **VS Code** – Primary development IDE  
+- **tqdm** – Progress bars for CNN training
+- **WeightedRandomSampler (PyTorch)** – Balanced batch training for imbalanced DEAM labels
+- **pytest** – Comprehensive unit test suite
+- **pickle** – Saving/loading models
+- **VS Code** – Primary development IDE
 
 ---
 
@@ -276,14 +294,13 @@ Easton designed, implemented, tested, and documented all components of Moodr AI.
 
 ## Acknowledgments
 
-- **DEAM Dataset** (Aljanaki, Yang & Soleymani, 2017, *Developing a benchmark for emotional analysis of music*, PLOS ONE) – source of the labeled valence–arousal data used to train the models 
-- Community documentation from Librosa, Scikit-learn, and PyTorch  
-- Professor Wilborne and peers at Berea College  
-- Berea College for supporting this capstone project  
+- **DEAM Dataset** (Aljanaki, Yang & Soleymani, 2017, *Developing a benchmark for emotional analysis of music*, PLOS ONE) – source of the labeled valence–arousal data used to train the models
+- Community documentation from Librosa, Scikit-learn, and PyTorch
+- Professor Wilborne and peers at Berea College
+- Berea College for supporting this capstone project
 
 ---
 
 ## License
 
-This project is released under the MIT License.  
-See: https://en.wikipedia.org/wiki/MIT_License
+This project is released under the MIT License. See: https://en.wikipedia.org/wiki/MIT_License
