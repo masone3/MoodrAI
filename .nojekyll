@@ -1,0 +1,15 @@
+# Jekyll does not need to be enabled for this repository
+
+This project uses standard markdown formatting without any Jekyll-specific configuration.
+The GitHub Pages build will render the README.md directly as documented.
+
+---
+
+## Static Page Export
+
+For static generation, use:
+```bash
+python3 -W ignore export_static.py --out docs/
+```
+
+This creates a self-contained HTML file with no API endpoints or interactive features.
