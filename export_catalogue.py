@@ -1,6 +1,6 @@
 """Write the catalogue page and (optionally) open it.
 
-    python3 -W ignore export_catalogue.py --open
+python3 -W ignore export_catalogue.py --open
 """
 import argparse
 import webbrowser
