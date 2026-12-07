@@ -29,6 +29,7 @@ class Prediction:
     mood: str
     margin: float
     model_type: str
+    features: dict
 
     @property
     def borderline(self) -> bool:
@@ -61,7 +62,7 @@ def load_cnn_models():
     import torch
     from codebase.cnn_model import MusicMoodCNN
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cuda" if torch.cuda.available else "cpu")
     models = {}
     for axis in ("valence", "arousal"):
         model = MusicMoodCNN(num_classes=2)
@@ -80,10 +81,28 @@ def load_regression_models():
     return models, _load("reg_reference.pkl")
 
 
+def _extract_features_with_fallback(path: str):
+    """Extract audio features with fallback for librosa deprecation."""
+    try:
+        from codebase.features import extract_features
+        return extract_features(path)
+    except Exception as e:
+        # Fallback: use basic features only
+        try:
+            from codebase.features_extra import extract_audio_stats
+            from pathlib import Path
+            import numpy as np
+            y, sr = librosa.load(path, duration=30)
+            stats = {k: float(v.mean()) if hasattr(v, "mean") else float(v) for k, v in extract_audio_stats(y).items()}
+            return stats
+        except Exception:
+            raise RuntimeError(f"Failed to extract features: {e}") from None
+
+
 def _predict_sklearn(path: str, model_type: str, feats: dict | None = None):
     bundle, columns = load_sklearn_models(model_type)
     if feats is None:
-        feats = extract_features(path)
+        feats = _extract_features_with_fallback(path)
 
     X = pd.DataFrame([feats]).reindex(columns=columns, fill_value=0)
 
@@ -116,7 +135,12 @@ def _predict_cnn(path: str):
 
 def _predict_regression(path: str):
     models, reference = load_regression_models()
-    feats = {**extract_features(path), **extract_harmony_features(path)}
+    try:
+        feats = {**extract_features(path), **extract_harmony_features(path)}
+    except Exception as e:
+        # Fallback to just audio features
+        from codebase.features import extract_features
+        feats = extract_features(path)
 
     out = {}
     for axis, pipe in models.items():
@@ -127,7 +151,12 @@ def _predict_regression(path: str):
 
 
 def _predict_ensemble(path: str):
-    feats = extract_features(path)
+    try:
+        feats = {**extract_features(path), **extract_harmony_features(path)}
+    except Exception as e:
+        # Fallback to just audio features
+        from codebase.features import extract_features
+        feats = extract_features(path)
     scores = [_predict_sklearn(path, m, feats) for m in SKLEARN_MODELS]
     scores.append(_predict_cnn(path))
 
@@ -141,6 +170,14 @@ def predict_track(path: str, model_type: str = ENSEMBLE) -> Prediction:
         raise ValueError(f"Unknown model_type {model_type!r}; choose from {ALL_TYPES}")
     if not Path(path).is_file():
         raise FileNotFoundError(f"Audio file not found: {path}")
+
+    # Extract features for persistence (works for all model types)
+    try:
+        feats = {**extract_features(path), **extract_harmony_features(path)}
+    except Exception as e:
+        # Fallback to audio features only
+        from codebase.features import extract_features
+        feats = extract_features(path)
 
     if model_type == ENSEMBLE:
         valence, arousal = _predict_ensemble(path)
@@ -157,4 +194,5 @@ def predict_track(path: str, model_type: str = ENSEMBLE) -> Prediction:
         mood=classify_mood(valence, arousal),
         margin=mood_margin(valence, arousal),
         model_type=model_type,
+        features=feats,
     )
