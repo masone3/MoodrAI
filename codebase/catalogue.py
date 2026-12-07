@@ -16,6 +16,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     file          TEXT NOT NULL UNIQUE,
+    file_size     INTEGER,
     title         TEXT,
     artist        TEXT,
     spotify_id    TEXT,
@@ -31,14 +32,31 @@ CREATE TABLE IF NOT EXISTS tracks (
     added_at      TEXT NOT NULL,
     synced_mood   TEXT,
     mood_override TEXT,
-    album         TEXT
+    album         TEXT,
+    features_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_mood ON tracks(mood);
+CREATE INDEX IF NOT EXISTS idx_tracks_file_size ON tracks(file, file_size);
 CREATE TABLE IF NOT EXISTS playlists (
     mood        TEXT PRIMARY KEY,
     playlist_id TEXT NOT NULL
 );
 """
+
+# Backfill existing rows with NULL size from their actual file sizes
+def backfill_sizes(conn):
+    """Backfill file_size for all rows that have it NULL. Uses actual filesystem size."""
+    null_rows = conn.execute("SELECT id, file FROM tracks WHERE file_size IS NULL").fetchall()
+    updated = 0
+    for row_id, file_path in null_rows:
+        try:
+            size_bytes = Path(file_path).stat().st_size
+            conn.execute("UPDATE tracks SET file_size = ? WHERE id = ?", (size_bytes, row_id))
+            updated += 1
+        except Exception:
+            pass
+    conn.commit()
+    return updated
 
 
 def open_db(path=DB_PATH):
@@ -57,23 +75,60 @@ def open_db(path=DB_PATH):
 
 
 def has_file(conn, file):
+    """Check if a song with this filename exists (legacy check)."""
     return conn.execute("SELECT 1 FROM tracks WHERE file = ?", (file,)).fetchone() is not None
+
+
+def has_identity(conn, identity):
+    """Check song identity by (file, file_size) tuple or just filename (legacy)."""
+    if isinstance(identity, tuple):
+        # new identity: (filename, size_bytes)
+        return conn.execute("SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", identity).fetchone() is not None
+    else:
+        # legacy identity: just filename (checks all rows with same name - for historical rows)
+        return conn.execute("SELECT 1 FROM tracks WHERE file = ?", identity).fetchone() is not None
 
 
 def add_track(conn, *, file, valence, arousal, model_type, title="", artist="", album="",
               spotify_id="", spotify_uri="", spotify_url="",
-              match_status="no_match", match_score=0.0, added_at=None):
-    """Insert one song. Raises sqlite3.IntegrityError if the file is already in the catalogue."""
-    conn.execute(
-        """INSERT INTO tracks (file, title, artist, album, spotify_id, spotify_uri, spotify_url,
-                               match_status, match_score, valence, arousal, mood, margin,
-                               model_type, added_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (file, title, artist, album, spotify_id, spotify_uri, spotify_url,
-         match_status, match_score, valence, arousal,
-         classify_mood(valence, arousal), mood_margin(valence, arousal),
-         model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds")),
-    )
+              match_status="no_match", match_score=0.0, added_at=None, file_size=None, features_json=None):
+    """Insert one song. Raises sqlite3.IntegrityError if the identity already exists."""
+
+    # Check identity: (filename, size_bytes) tuple or just filename (legacy)
+    if isinstance(file, tuple):
+        file_name, file_size = file
+        existing = conn.execute("SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", (file_name, file_size)).fetchone()
+    else:
+        # Legacy compatibility: just filename check
+        file_name = file if isinstance(file, str) else ""
+        existing = conn.execute("SELECT 1 FROM tracks WHERE file = ?", (file_name,)).fetchone()
+
+    if existing:
+        raise sqlite3.IntegrityError("duplicate key")
+
+    size_str = str(file_size) if file_size is not None else "NULL"
+    features_str = str(features_json) if features_json is not None else "NULL"
+
+    # Build SQL statement with proper parameter binding
+    columns = ["file", "file_size", "title", "artist", "album", "spotify_id", "spotify_uri", "spotify_url",
+               "match_status", "match_score", "valence", "arousal", "mood", "margin", "model_type", "added_at", "features_json"]
+
+    sql = f"INSERT INTO tracks ({', '.join(columns)} ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+
+    # Unpack the tuple identity for SQL parameters (SQLite doesn't support tuples as parameter types)
+    if isinstance(file, tuple):
+        # Tuple identity: (filename, size) -> file_name is the first param, but we don't pass
+        # second value (file_size) separately since it's already embedded in the tuple being passed
+        file_name = file[0]  # Just get the filename from tuple
+        params = (file_name, size_str, title, artist, album, spotify_id, spotify_uri,
+                  spotify_url, match_status, match_score, valence, arousal, classify_mood(valence, arousal),
+                  mood_margin(valence, arousal), model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds"), features_str)
+    else:
+        params = (file, size_str, title, artist, album, spotify_id, spotify_uri, spotify_url,
+                  match_status, match_score, valence, arousal, classify_mood(valence, arousal),
+                  mood_margin(valence, arousal), model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds"), features_str)
+
+    conn.execute(sql, params)
     conn.commit()
 
 
