@@ -4,6 +4,7 @@ catalogue.py
 The song catalogue: one SQLite table holding each song's Spotify match, scores and mood.
 Mood and margin are computed from the stored scores unless you pinned a mood by hand.
 """
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +16,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "catalogue.db"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tracks (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    file          TEXT NOT NULL UNIQUE,
+    file          TEXT NOT NULL,
     file_size     INTEGER,
     title         TEXT,
     artist        TEXT,
@@ -36,7 +37,6 @@ CREATE TABLE IF NOT EXISTS tracks (
     features_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_mood ON tracks(mood);
-CREATE INDEX IF NOT EXISTS idx_tracks_file_size ON tracks(file, file_size);
 CREATE TABLE IF NOT EXISTS playlists (
     mood        TEXT PRIMARY KEY,
     playlist_id TEXT NOT NULL
@@ -67,9 +67,57 @@ def open_db(path=DB_PATH):
     conn.row_factory = sqlite3.Row  # rows can be read by column name
     conn.executescript(SCHEMA)
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(tracks)")}
-    for col in ("synced_mood", "mood_override", "album"):  # upgrade older catalogues in place
+    for col in ("file_size", "features_json", "synced_mood", "mood_override", "album"):
         if col not in cols:
-            conn.execute(f"ALTER TABLE tracks ADD COLUMN {col} TEXT")
+            conn.execute(f"ALTER TABLE tracks ADD COLUMN {col} "
+                         f"{'INTEGER' if col == 'file_size' else 'TEXT'}")
+
+    # Older databases enforced UNIQUE(file). Rebuild that table so the new
+    # identity is (file, file_size) while preserving every existing row.
+    unique_file = False
+    for index in conn.execute("PRAGMA index_list(tracks)"):
+        if index[2] and [r[2] for r in conn.execute(f'PRAGMA index_info("{index[1]}")')] == ["file"]:
+            unique_file = True
+            break
+    if unique_file:
+        conn.execute("""
+            CREATE TABLE tracks_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                file TEXT NOT NULL,
+                file_size INTEGER,
+                title TEXT,
+                artist TEXT,
+                spotify_id TEXT,
+                spotify_uri TEXT,
+                spotify_url TEXT,
+                match_status TEXT,
+                match_score REAL,
+                valence REAL NOT NULL,
+                arousal REAL NOT NULL,
+                mood TEXT NOT NULL,
+                margin REAL NOT NULL,
+                model_type TEXT NOT NULL,
+                added_at TEXT NOT NULL,
+                synced_mood TEXT,
+                mood_override TEXT,
+                album TEXT,
+                features_json TEXT
+            )
+        """)
+        copy_cols = [
+            "id", "file", "file_size", "title", "artist", "spotify_id", "spotify_uri",
+            "spotify_url", "match_status", "match_score", "valence", "arousal", "mood",
+            "margin", "model_type", "added_at", "synced_mood", "mood_override", "album",
+            "features_json",
+        ]
+        cols_sql = ", ".join(copy_cols)
+        conn.execute(f"INSERT INTO tracks_new ({cols_sql}) SELECT {cols_sql} FROM tracks")
+        conn.execute("DROP TABLE tracks")
+        conn.execute("ALTER TABLE tracks_new RENAME TO tracks")
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tracks_mood ON tracks(mood)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tracks_file_size ON tracks(file, file_size)")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_tracks_identity ON tracks(file, file_size)")
     conn.commit()
     return conn
 
@@ -97,17 +145,24 @@ def add_track(conn, *, file, valence, arousal, model_type, title="", artist="", 
     # Check identity: (filename, size_bytes) tuple or just filename (legacy)
     if isinstance(file, tuple):
         file_name, file_size = file
-        existing = conn.execute("SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", (file_name, file_size)).fetchone()
+        existing = conn.execute(
+            "SELECT 1 FROM tracks WHERE file = ? AND file_size = ?",
+            (file_name, file_size),
+        ).fetchone()
     else:
-        # Legacy compatibility: just filename check
         file_name = file if isinstance(file, str) else ""
-        existing = conn.execute("SELECT 1 FROM tracks WHERE file = ?", (file_name,)).fetchone()
+        if file_size is None:
+            existing = conn.execute(
+                "SELECT 1 FROM tracks WHERE file = ?", (file_name,)
+            ).fetchone()
+        else:
+            existing = conn.execute(
+                "SELECT 1 FROM tracks WHERE file = ? AND file_size = ?",
+                (file_name, file_size),
+            ).fetchone()
 
     if existing:
         raise sqlite3.IntegrityError("duplicate key")
-
-    size_str = str(file_size) if file_size is not None else "NULL"
-    features_str = str(features_json) if features_json is not None else "NULL"
 
     # Build SQL statement with proper parameter binding
     columns = ["file", "file_size", "title", "artist", "album", "spotify_id", "spotify_uri", "spotify_url",
@@ -120,13 +175,15 @@ def add_track(conn, *, file, valence, arousal, model_type, title="", artist="", 
         # Tuple identity: (filename, size) -> file_name is the first param, but we don't pass
         # second value (file_size) separately since it's already embedded in the tuple being passed
         file_name = file[0]  # Just get the filename from tuple
-        params = (file_name, size_str, title, artist, album, spotify_id, spotify_uri,
+        params = (file_name, file_size, title, artist, album, spotify_id, spotify_uri,
                   spotify_url, match_status, match_score, valence, arousal, classify_mood(valence, arousal),
-                  mood_margin(valence, arousal), model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds"), features_str)
+                  mood_margin(valence, arousal), model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  json.dumps(features_json) if isinstance(features_json, (dict, list)) else features_json)
     else:
-        params = (file, size_str, title, artist, album, spotify_id, spotify_uri, spotify_url,
+        params = (file, file_size, title, artist, album, spotify_id, spotify_uri, spotify_url,
                   match_status, match_score, valence, arousal, classify_mood(valence, arousal),
-                  mood_margin(valence, arousal), model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds"), features_str)
+                  mood_margin(valence, arousal), model_type, added_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  json.dumps(features_json) if isinstance(features_json, (dict, list)) else features_json)
 
     conn.execute(sql, params)
     conn.commit()

@@ -1,5 +1,6 @@
 """Test migrate_features script for persisting feature vectors."""
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -18,20 +19,10 @@ def test_timestamped_backup_function():
 
     result = timestamped_backup(":memory:")
 
-    assert result.endswith(".YYYYMMDD_HHMMSS")  # Match format pattern
-    assert len(result.split(".")[0]) == 12  # YYYY-MM-DD
-    assert len(result.split(".")[1].split("_")[0]) == 2  # HH
-    assert len(result.split("_")[1]) == 2  # MM
-
-    # Check actual timestamp format
     import datetime
-    expected_format = "%Y%m%d_%H%M%S"
-    assert result[-(len(expected_format) + 1):] == f".{result.replace('.YYYYMMDD', '')}_"
-
-    # Verify it's a valid filename pattern
-    base_name = result[:-len(result.split(".")[1])]
-    timestamp = result.split(".")[1]
-    assert len(timestamp) >= 19  # YYYYMMDD_HHMMSS
+    base_name, timestamp = result.rsplit(".", 1)
+    assert base_name == ":memory:"
+    assert len(timestamp) == 15
 
     # Parse timestamp to verify format
     parsed = datetime.datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
@@ -42,7 +33,7 @@ def test_backfill_features_script_exists():
     """Test that backfill_features.py script exists and is importable."""
 
     try:
-        from codebase.backfill_features import (
+        from backfill_features import (
             timestamped_backup as bs,
             list_audio,
             has_identity,

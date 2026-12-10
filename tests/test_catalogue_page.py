@@ -8,7 +8,8 @@ import pytest
 from PIL import Image, ImageDraw
 
 from codebase.catalogue import add_track, open_db, set_override
-from codebase.catalogue_page import render_page
+from codebase import catalogue_page
+from codebase.catalogue_page import COLORS, render_page
 
 
 @pytest.fixture

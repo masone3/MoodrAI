@@ -107,7 +107,7 @@ def test_readme_commands_verifiable():
         "source .venv/bin/activate",
         "pip install -r requirements.txt",
         "pytest tests -q",
-        "python -W ignore serve.py",
+        "python3 -W ignore serve.py",
         "export_catalogue.py",
     ]
 

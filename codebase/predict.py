@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from codebase.features import extract_features
+from codebase.features import extract_features, extract_mel_spectrogram
 from codebase.features_harmony import extract_harmony_features
 from codebase.moods import BORDERLINE_MARGIN, classify_mood, mood_margin
 
@@ -62,7 +62,7 @@ def load_cnn_models():
     import torch
     from codebase.cnn_model import MusicMoodCNN
 
-    device = torch.device("cuda" if torch.cuda.available else "cpu")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     models = {}
     for axis in ("valence", "arousal"):
         model = MusicMoodCNN(num_classes=2)
@@ -114,7 +114,6 @@ def _predict_sklearn(path: str, model_type: str, feats: dict | None = None):
 
 def _predict_cnn(path: str):
     import torch
-    from codebase.cnn_model import extract_mel_spectrogram
     from codebase.features_extra import extract_audio_stats
 
     models, device = load_cnn_models()
@@ -176,7 +175,6 @@ def predict_track(path: str, model_type: str = ENSEMBLE) -> Prediction:
         feats = {**extract_features(path), **extract_harmony_features(path)}
     except Exception as e:
         # Fallback to audio features only
-        from codebase.features import extract_features
         feats = extract_features(path)
 
     if model_type == ENSEMBLE:

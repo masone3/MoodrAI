@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 from codebase.features_extra import extract_audio_stats
+from codebase.features import extract_mel_spectrogram
 
 
 class MusicMoodCNN(nn.Module):
@@ -82,6 +83,7 @@ class SpectrogramDataset(Dataset):
 
     def __getitem__(self, idx):
         audio_path, label = self.items[idx]
+        y, sr = librosa.load(audio_path, sr=self.sr, duration=30)
 
         if self.augment:
             y = augment_audio(y, sr, label=label)

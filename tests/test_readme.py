@@ -84,6 +84,7 @@ def test_spotify_dev_mode_documented():
 def test_readme_commands_work():
     """Test that README commands are valid and work."""
     readme_path = Path("README.md")
+    content = readme_path.read_text(encoding="utf-8")
 
     # Test git clone command exists (we can't actually clone but verify syntax)
     assert "git clone --depth 1" in content, \

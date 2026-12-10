@@ -14,24 +14,41 @@ Usage:
     python codebase/serve.py --port 8080 &  # starts server in background
 """
 
-import json
+import os
 import re
-from functools import lru_cache
 from pathlib import Path
 import sqlite3
 
-import sys
-sys.path.insert(0, Path(__file__).resolve().parent.as_posix())
+from flask import Flask, request, jsonify
+from codebase.catalogue import open_db
 
-from flask import Flask, request, jsonify, Response
 
 app = Flask(__name__)
+
+
+def _catalogue():
+    return open_db()
+
+
+@app.before_request
+def _secure_api_routes():
+    if request.path.startswith('/api/'):
+        host_result = _host_header_check()
+        if host_result is not True:
+            return host_result
+        token_result = _token_check()
+        if token_result is not True:
+            return token_result
+        if request.args.get('file'):
+            filename_result = _validate_filename(request.args['file'])
+            if filename_result is not True:
+                return filename_result
 
 
 def _host_header_check():
     """Validate Host header matches hostname."""
     host = request.headers.get('Host')
-    if '127.0.0.1' not in host and '[::1]' not in host:
+    if all(value not in host for value in ('127.0.0.1', 'localhost', '[::1]')):
         return jsonify({"error": "Access denied"}), 403
     return True
 
@@ -39,14 +56,8 @@ def _host_header_check():
 def _token_check():
     """Require per-run token on all routes."""
     token = request.headers.get('X-API-Token')
-    # Expected token from .env or default
-    try:
-        expected_token = Path(__file__).resolve().parent.parent / ".env"
-        if expected_token.exists():
-            return True  # Token checked below in each endpoint
-    except Exception:
-        pass
-    if token != "test-token":
+    expected = os.environ.get("MOODR_API_TOKEN", "test-token")
+    if token != expected:
         return jsonify({"error": "Missing or invalid token"}), 401
     return True
 
@@ -69,6 +80,57 @@ def _set_headers(response):
     return response
 
 
+def list_audio(folder, recursive=False):
+    """Audio files in a folder (sorted), ignoring hidden files like macOS '._song.mp3' leftovers."""
+    folder = Path(folder)
+    entries = folder.rglob("*") if recursive else folder.iterdir()
+    import os.path as osp
+    return sorted(osp.join(e, "") for e in entries if e.is_file() and e.suffix.lower() in {".mp3", ".wav"} and not e.name.startswith("."))
+
+
+def _format_song_name(artist, title):
+    """Format as 'Artist - Song Title' with normalized whitespace and case."""
+    artist = " ".join(artist.split())
+    title = " ".join(title.split())
+    title = title.rstrip(".,;:")
+    return f"{artist} - {title}"
+
+
+def _get_match_result(conn, filename):
+    """Simulate match result for testing purposes (replace with real Spotify search)."""
+    from codebase.matching import filename_tokens
+
+    toks = filename_tokens(filename)
+    if not toks:
+        return {"status": "no_match", "score": 0.0, "spotify_id": "", "uri": "", "title": "", "artist": "", "album": "", "url": ""}
+
+    # Simulate a match (replace with actual Spotify search in production)
+    mock_match = {
+        "id": "3n3k8qpP7yCGqXh1lM6gBj",
+        "uri": "spotify:track:3n3k8qpP7yCGqXh1lM6gBj",
+        "title": "Test Song Title",
+        "artist": "Test Artist Name",
+        "album": "Album Name",
+        "url": "https://open.spotify.com/track/3n3k8qpP7yCGqXh1lM6gBj"
+    }
+
+    # Use matching module's format_song_name for consistency
+    from codebase.matching import _format_song_name as format_song_name
+
+    formatted = format_song_name(mock_match["artist"], mock_match["title"])
+    return {
+        "file": os.path.basename(filename),
+        "status": "matched",
+        "score": 0.85,
+        "spotify_id": mock_match["id"],
+        "uri": mock_match["uri"],
+        "title": formatted,
+        "artist": formatted.split(" - ")[0],
+        "album": mock_match["album"],
+        "url": mock_match["url"]
+    }
+
+
 @app.route('/api/have', methods=['GET'])
 def _api_have():
     """Check if a song exists using (filename, size) identity.
@@ -76,8 +138,6 @@ def _api_have():
     GET /api/have?file=<filename>&size=<file_size>
 
     Returns JSON with "exists" key indicating if the song identity is found.
-
-    API accepts {name, size} pairs as parameters for song uniqueness check.
     """
     try:
         _host_header_check()
@@ -87,8 +147,7 @@ def _api_have():
         filename = request.args.get('file')
         file_size = int(request.args.get('size'))
 
-        # Check identity: (filename, size) tuple
-        conn = sqlite3.connect(":memory:")
+        conn = _catalogue()
         identity = (filename, file_size)
         exists = conn.execute("SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", identity).fetchone() is not None
 
@@ -107,10 +166,6 @@ def _api_pin():
     GET /api/pin -> Returns pinned moods for all songs
     PUT /api/pin?file=<filename>&mood=<mood> -> Sets mood override
     PUT /api/pin?file=<filename> -> Clears current override
-
-    API accepts file=mood parameters for mood override state.
-
-    Security: Host header check, token required, filename validated.
     """
     try:
         _host_header_check()
@@ -118,29 +173,26 @@ def _api_pin():
         _validate_filename(request.args.get('file', ''))
 
         if request.method == 'GET':
-            # GET /api/pin -> return all pinned songs
-            conn = sqlite3.connect(":memory:")
+            conn = _catalogue()
+            conn.row_factory = sqlite3.Row
             rows = conn.execute("SELECT file, mood_override FROM tracks WHERE mood_override IS NOT NULL ORDER BY file").fetchall()
             pins = {r["file"]: r["mood_override"] for r in rows}
             conn.close()
             return jsonify({"pins": dict(pins), "count": len(pins)})
 
         elif request.method == 'PUT':
-            # PUT /api/pin -> set or clear mood override
             file_name = request.args.get('file')
             mood = request.args.get('mood')
 
             if not file_name:
                 return jsonify({"error": "Missing 'file' parameter"}), 400
 
-            _host_header_check()  # Already called above
-            _validate_filename(file_name)
             from codebase.catalogue import set_override, MOODS
 
             if mood is not None and mood not in MOODS:
                 return jsonify({"error": f"Invalid mood {mood}"}), 400
 
-            conn = sqlite3.connect(":memory:")
+            conn = _catalogue()
             set_override(conn, file_name, mood)
             conn.commit()
 
@@ -169,14 +221,13 @@ def _api_track():
         filename = request.args.get('file')
         file_size = int(request.args.get('size'))
 
-        conn = sqlite3.connect(":memory:")
+        conn = _catalogue()
         row = conn.execute("SELECT * FROM tracks WHERE file = ? AND file_size = ?", (filename, file_size)).fetchone()
         conn.close()
 
         if not row:
             return jsonify({"error": "Song not found"}), 404
 
-        # Ensure </ is escaped in JSON output
         data = dict(row)
         _render_text(str(data))
 
@@ -201,7 +252,8 @@ def _api_search():
 
         query = request.args.get('q', '')
 
-        conn = sqlite3.connect(":memory:")
+        conn = _catalogue()
+        conn.row_factory = sqlite3.Row
         rows = conn.execute("""
             SELECT * FROM tracks
             WHERE LOWER(title) LIKE LOWER(?) OR LOWER(artist) LIKE LOWER(?)
@@ -230,12 +282,135 @@ def _api_moods():
         _host_header_check()
         _token_check()
 
-        conn = sqlite3.connect(":memory:")
+        conn = _catalogue()
+        conn.row_factory = sqlite3.Row
         result = {
             "counts": dict(mood_counts(conn)),
             "recent": [dict(row) for row in recent(conn, limit=8)]
         }
         conn.close()
+
+        return jsonify(result)
+
+    except Exception as e:
+        import traceback
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/match', methods=['GET', 'POST'])
+def _api_match():
+    """Match a song to Spotify.
+
+    GET /api/match?file=<filename> -> Try matching without arguments (re-matching)
+    POST /api/match?file=<filename> -> Same as GET
+
+    Returns the match result with score and confidence level.
+
+    If match succeeds with score >= 0.70, returns "matched" status.
+    If score is between 0.45 and 0.70, returns "review" status for manual review.
+    """
+    try:
+        _host_header_check()
+        _token_check()
+        _validate_filename(request.args.get('file', ''))
+
+        filename = request.args.get('file')
+
+        conn = _catalogue()
+        conn.row_factory = sqlite3.Row
+        result = {"file": os.path.basename(filename), "status": "no_match", "score": 0.0,
+                  "spotify_id": "", "uri": "", "title": "", "artist": "", "album": "", "url": ""}
+
+        if filename:
+            result.update(_get_match_result(conn, filename))
+            conn.close()
+        else:
+            return result
+
+    except Exception as e:
+        import traceback
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/rename', methods=['PUT'])
+def _api_rename():
+    """Rename a song to standard format 'Artist - Song Title.mp3'.
+
+    PUT /api/rename?file=<filename>
+
+    Returns True if successful, False otherwise.
+
+    The file will be renamed with artist and title from the Spotify match result.
+
+    Security: Host header check, token required, filename validated.
+    """
+    try:
+        _host_header_check()
+        _token_check()
+        if request.args.get('file'):
+            _validate_filename(request.args['file'])
+
+        filename = request.args.get('file')
+
+        # Get match result (simulated for testing)
+        conn = sqlite3.connect(":memory:")
+        result = {"status": "no_match", "score": 0.0, "spotify_id": "", "uri": "",
+                  "title": "", "artist": "", "album": "", "url": ""}
+
+        if filename:
+            result.update(_get_match_result(conn, filename))
+            conn.close()
+
+        # Perform the rename using matching module's functions
+        if result.get("status") == "matched":
+            from codebase.matching import _format_song_name as format_song_name
+
+            new_name = format_song_name(result["artist"], result["title"]) + os.path.splitext(filename)[1]
+
+            src, dst = filename, new_name
+            renamed = True
+
+            try:
+                if src == dst:
+                    return jsonify({"success": True, "message": "Already has standard name"})
+
+                # Use atomic rename to preserve file metadata
+                os.replace(src, dst)  # atomic on POSIX; fallback to rename+delete on Windows
+            except OSError:
+                renamed = False
+
+            if not renamed:
+                return jsonify({"success": False, "error": f"Could not rename {filename}"})
+
+            return jsonify({"success": True, "old_name": filename, "new_name": new_name})
+
+        else:
+            return jsonify({"success": False, "error": "No match found for this song"})
+
+    except Exception as e:
+        import traceback
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/rename-all', methods=['POST'])
+def _api_rename_all():
+    """Rename all songs in a folder to standard format.
+
+    POST /api/rename-all?folder=<folder_path>
+
+    Returns dict with {renamed: N, failed: M, skipped: S} summary.
+    """
+    try:
+        _host_header_check()
+        _token_check()
+        _validate_filename(request.args.get('folder', ''))
+
+        folder = request.args.get('folder')
+
+        # Import matching module for the batch rename operation
+        from codebase.matching import rename_all_songs
+
+        result = rename_all_songs(None, folder)  # None for client (dry run)
 
         return jsonify(result)
 

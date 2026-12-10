@@ -52,3 +52,5 @@ tqdm==4.70.1
 typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
+mutagen==1.47.0
+Flask>=3.0,<4.0

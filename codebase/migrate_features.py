@@ -22,12 +22,10 @@ The script:
 import argparse
 import base64
 import json
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-
-sys.path.insert(0, Path(__file__).resolve().parent.as_posix())
-
 
 from codebase.moods import BORDERLINE_MARGIN
 from codebase.features import extract_features
@@ -35,13 +33,17 @@ from codebase.features_harmony import extract_harmony_features
 
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "catalogue.db"
+BACKFILL_FEATURES_SCRIPT = DB_PATH.parent.parent / "backfill_features.py"
 
 
 def timestamped_backup(db_path):
     """Create a timestamped backup of the current database."""
-    base_name = Path(db_path).name
+    source = Path(db_path)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    return f"{base_name}.{timestamp}"
+    backup = source.with_name(f"{source.name}.{timestamp}")
+    if source.exists():
+        shutil.copy2(source, backup)
+    return str(backup)
 
 
 def list_audio(folder, recursive=False):
@@ -55,14 +57,13 @@ def list_audio(folder, recursive=False):
 
 def has_identity(conn, identity):
     """Check song identity by (file, file_size) tuple or just filename (legacy)."""
-    conn = sqlite3.connect(":memory:")
-    try:
-        if isinstance(identity, tuple):
-            return conn.execute("SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", identity).fetchone() is not None
-        else:
-            return conn.execute("SELECT 1 FROM tracks WHERE file = ?", identity).fetchone() is not None
-    finally:
-        conn.close()
+    if isinstance(identity, tuple):
+        return conn.execute(
+            "SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", identity
+        ).fetchone() is not None
+    return conn.execute(
+        "SELECT 1 FROM tracks WHERE file = ?", (identity,)
+    ).fetchone() is not None
 
 
 def migrate_features(conn, files, *, backup=True, dry_run=False):
@@ -71,8 +72,7 @@ def migrate_features(conn, files, *, backup=True, dry_run=False):
     # Create timestamped backup first
     if backup and not dry_run:
         db_name = Path(__file__).resolve().parent.parent / "data" / "catalogue.db"
-        backup_path = timestamped_backup(str(db_name))
-        db_name.rename(backup_path)
+        backup_path = timestamped_backup(db_name)
         print(f"Created backup: {backup_path}")
 
     # Get songs without features (need to match by filename for legacy rows)

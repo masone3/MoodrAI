@@ -3,9 +3,13 @@ data/catalogue.db
 .venv/
 __pycache__/
 *.pyc
-.DS_Store.spotify_cache
+.DS_Store
+.cache/
+.spotify_cache
 .env
 data/testsongs/
+data/testsongs_manual_review/
+data/playlist_tracks.csv
 data/catalogue.db
 data/catalogue.html
 data/validation/my_playlist.txt

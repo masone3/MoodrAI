@@ -9,8 +9,12 @@ import sqlite3
 import sys
 sys.path.insert(0, Path(__file__).resolve().parent.parent.as_posix())
 
-from codebase.catalogue import has_file, has_identity, open_db
+from codebase.catalogue import (
+    add_track, by_mood, has_file, has_identity, mood_counts, open_db, recent, refresh_moods,
+    set_override, update_match,
+)
 from codebase.ingest import ingest, list_audio
+from backfill_features import backfill_features
 
 
 @pytest.fixture
@@ -74,6 +78,7 @@ def test_legacy_filename_check_doesnt_prevent_duplicate_inserts(conn):
     identity = ("a.mp3", 12345)
 
     # Legacy check alone doesn't prevent duplicate
+    add_track(conn, file=identity, valence=0.9, arousal=0.9, model_type="reg")
     assert has_file(conn, "a.mp3") == True
 
     # New identity-based check prevents duplicates
@@ -133,8 +138,8 @@ def test_identity_check_with_size_tuple(conn):
     identity = ("a.mp3", 12345)
     add_track(conn, file=identity, valence=0.9, arousal=0.9, model_type="reg")
 
-    assert has_identity(identity)
-    assert not has_identity(("b.mp3", 9999))
+    assert has_identity(conn, identity)
+    assert not has_identity(conn, ("b.mp3", 9999))
 
 
 def test_identity_check_with_different_size(conn):
@@ -143,7 +148,7 @@ def test_identity_check_with_different_size(conn):
     add_track(conn, file=identity, valence=0.9, arousal=0.9, model_type="reg")
 
     different_identity = ("a.mp3", 67890)
-    assert not has_identity(different_identity)
+    assert not has_identity(conn, different_identity)
 
 
 def test_legacy_filename_check_fails_with_tuple(conn):
@@ -158,7 +163,7 @@ def test_legacy_filename_check_fails_with_tuple(conn):
 def test_backfill_features_script_exists(tmp_path):
     """Test that backfill_features.py script exists and is importable."""
     try:
-        from codebase.backfill_features import (
+        from backfill_features import (
             timestamped_backup as bs,
             list_audio,
             has_identity,
@@ -200,10 +205,8 @@ def test_two_different_files_same_name_are_added(conn, tmp_path):
     file2 = Path(tmp_path) / "different_dir/song.mp3"
 
     file1.write_bytes(b"A")  # Size 1
-    Path(file1.parent).mkdir(parents=True, exist_ok=True)
-
+    file2.parent.mkdir(parents=True, exist_ok=True)
     file2.write_bytes(b"B")  # Size 1 (same size but different content - still same identity!)
-    Path(file2.parent).mkdir(parents=True, exist_ok=True)
 
     # Actually create files with DIFFERENT sizes
     file1.write_bytes(b"AAAAAAAAAAA")  # 11 bytes
@@ -228,6 +231,7 @@ def test_collision_different_sizes_allowed(conn, tmp_path):
     file2 = Path(tmp_path) / "different/song.mp3"
 
     file1.write_bytes(b"A")  # Size 1
+    file2.parent.mkdir(parents=True, exist_ok=True)
     file2.write_bytes(b"BBBBBBB")  # 7 bytes
 
     def predict(path):
@@ -239,11 +243,10 @@ def test_collision_different_sizes_allowed(conn, tmp_path):
     assert result["added"] == 2
 
     # Verify both are in the database with their respective sizes
-    row1 = conn.execute("SELECT file_size FROM tracks WHERE file='song.mp3'").fetchone()
-    row2 = conn.execute("SELECT file_size FROM tracks WHERE file='different/song.mp3'").fetchone()
-
-    assert row1 is not None and row1["file_size"] == 1
-    assert row2 is not None and row2["file_size"] == 7
+    sizes = [r["file_size"] for r in conn.execute(
+        "SELECT file_size FROM tracks WHERE file='song.mp3' ORDER BY file_size"
+    )]
+    assert sizes == [1, 7]
 
 
 def test_restore_mood_override_on_backfill(conn, tmp_path):
@@ -266,4 +269,4 @@ def test_restore_mood_override_on_backfill(conn, tmp_path):
 
     # The mood_override should still be there
     row = conn.execute("SELECT file_size, mood_override FROM tracks WHERE file='song.mp3'").fetchone()
-    assert row[2] == "neutral"
+    assert row["mood_override"] == "neutral"

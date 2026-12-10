@@ -17,17 +17,16 @@ The script:
 import argparse
 import base64
 import json
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-
-import sys
-sys.path.insert(0, Path(__file__).resolve().parent.as_posix())
 
 from codebase.moods import BORDERLINE_MARGIN
 
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "catalogue.db"
+BACKFILL_FEATURES_SCRIPT = Path(__file__).resolve()
 
 # Default features to use for songs without any feature data (50-dim vector)
 DEFAULT_FEATURES = {
@@ -48,9 +47,12 @@ DEFAULT_FEATURES = {
 
 def timestamped_backup(db_path):
     """Create a timestamped backup of the current database."""
-    base_name = Path(db_path).name
+    source = Path(db_path)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    return f"{base_name}.{timestamp}"
+    backup = source.with_name(f"{source.name}.{timestamp}")
+    if source.exists():
+        shutil.copy2(source, backup)
+    return str(backup)
 
 
 def list_audio(folder, recursive=False):
@@ -64,16 +66,13 @@ def list_audio(folder, recursive=False):
 
 def has_identity(conn, identity):
     """Check song identity by (file, file_size) tuple or just filename (legacy)."""
-    conn = sqlite3.connect(":memory:")
-    try:
-        if isinstance(identity, tuple):
-            # new identity: (filename, size_bytes)
-            return conn.execute("SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", identity).fetchone() is not None
-        else:
-            # legacy identity: just filename (checks all rows with same name - for historical rows)
-            return conn.execute("SELECT 1 FROM tracks WHERE file = ?", identity).fetchone() is not None
-    finally:
-        conn.close()
+    if isinstance(identity, tuple):
+        return conn.execute(
+            "SELECT 1 FROM tracks WHERE file = ? AND file_size = ?", identity
+        ).fetchone() is not None
+    return conn.execute(
+        "SELECT 1 FROM tracks WHERE file = ?", (identity,)
+    ).fetchone() is not None
 
 
 def backfill_features(conn, files, *, progress=None):
