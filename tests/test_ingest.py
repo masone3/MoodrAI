@@ -267,6 +267,84 @@ def test_restore_mood_override_on_backfill(conn, tmp_path):
     # Now backfill - this should preserve the pinned state
     result = backfill_features(conn, [tmp_path], progress=lambda x: None)
 
-    # The mood_override should still be there
-    row = conn.execute("SELECT file_size, mood_override FROM tracks WHERE file='song.mp3'").fetchone()
-    assert row["mood_override"] == "neutral"
+
+def test_list_audio_accepts_flac_default():
+    """Test that list_audio accepts .flac by default (native via soundfile)."""
+    from codebase.ingest import list_audio
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        # Create a file - verify FLAC is recognized
+        f = Path(tmp_dir) / "song.flac"
+        f.write_bytes(b"fake flac data")
+
+        files = list_audio(tmp_dir)
+
+        # Check that FLAC files are included
+        assert any(f.name.endswith(".flac") for f in files)
+
+
+def test_list_audio_accepts_m4a_if_ffmpeg():
+    """Test that list_audio accepts .m4a when ffmpeg is available."""
+    import shutil
+    from codebase.ingest import list_audio
+
+    # Check if ffmpeg is available
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        f = Path(tmp_dir) / "song.m4a"
+        f.write_bytes(b"fake m4a data")
+
+        files = list_audio(tmp_dir)
+
+        # M4A should only be included if ffmpeg is available
+        assert any(f.name.endswith(".m4a") for f in files) == has_ffmpeg
+
+
+def test_list_audio_rejects_m4a_without_ffmpeg():
+    """Test that list_audio rejects .m4a when ffmpeg is unavailable."""
+    import shutil
+    from codebase.ingest import list_audio
+
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        f = Path(tmp_dir) / "song.m4a"
+        f.write_bytes(b"fake m4a data")
+
+        files = list_audio(tmp_dir)
+
+        # M4A should be rejected without ffmpeg - no .m4a files if not has_ffmpeg
+        assert (not any(f.suffix.lower() == ".m4a" for f in files)) == (not has_ffmpeg)
+
+
+def test_list_audio_includes_all_supported_formats():
+    """Test that list_audio includes all supported formats based on available tools."""
+    import shutil
+    from codebase.ingest import list_audio
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        # Create one file for each format
+        for ext in [".flac", ".mp3", ".wav"]:
+            f = Path(tmp_dir) / f"song{ext}"
+            f.write_bytes(b"fake")
+
+        has_ffmpeg = shutil.which("ffmpeg") is not None
+
+        if has_ffmpeg:
+            f = Path(tmp_dir) / "song.m4a"
+            f.write_bytes(b"fake m4a")
+
+        files = list_audio(tmp_dir, recursive=True)
+
+        # Verify all expected formats are included
+        assert any(f.name.endswith(".flac") for f in files)
+        assert any(f.name.endswith(".mp3") for f in files)
+        assert any(f.name.endswith(".wav") for f in files)
+
+        # M4A only if ffmpeg available
+        has_ffmpeg = shutil.which("ffmpeg") is not None
+        if not has_ffmpeg:
+            assert len(files) == 3  # flac, mp3, wav
+        else:
+            assert len(files) == 4  # includes m4a

@@ -1,8 +1,15 @@
 import http.client
 import json
 import threading
-
+import sys
+import os
 import pytest
+from pathlib import Path
+
+# Add project root to sys.path
+current = os.path.dirname(os.path.realpath(__file__))
+parent = os.path.dirname(current)
+sys.path.insert(0, parent)
 
 from codebase.catalogue import add_track, open_db
 from serve import make_server

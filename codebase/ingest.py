@@ -3,22 +3,38 @@ ingest.py
 ---------
 Turn audio files into catalogue rows: classify, optionally match to Spotify, store.
 Shared by build_catalogue.py and the local app, so both behave the same.
+
+Accepted formats: .flac (soundfile native), .m4a (ffmpeg only), .mp3, .wav
 """
 from pathlib import Path
+import shutil
 
 from codebase.catalogue import add_track, has_file, has_identity
 
-AUDIO = {".mp3", ".wav"}
+# Accepted audio extensions: .flac (native), .m4a (ffmpeg only), .mp3, .wav
+AUDIO_DEFAULT = {".flac", ".mp3", ".wav"}  # native support via soundfile/librosa
+AUDIO_M4A_REQUIRES_FFMPEG = True  # check for ffmpeg before adding .m4a
 NO_MATCH = {"status": "no_match", "score": 0.0, "spotify_id": "", "uri": "", "url": "",
             "title": "", "artist": ""}
 
 
 def list_audio(folder, recursive=False):
-    """Audio files in a folder (sorted), ignoring hidden files like macOS '._song.mp3' leftovers."""
+    """Audio files in a folder (sorted).
+
+    Accepts .flac natively via soundfile, .mp3 and .wav by default.
+    Accepts .m4a only when ffmpeg is available (shutil.which("ffmpeg") != None).
+    Uses AUDIO_DEFAULT for native formats; adds .m4a if ffmpeg found.
+    """
     folder = Path(folder)
     entries = folder.rglob("*") if recursive else folder.iterdir()
+
+    # Check for ffmpeg to allow .m4a support
+    audio_exts = AUDIO_DEFAULT.copy()
+    if shutil.which("ffmpeg") is not None:
+        audio_exts.add(".m4a")
+
     return sorted(p for p in entries
-                  if p.is_file() and p.suffix.lower() in AUDIO and not p.name.startswith("."))
+                  if p.is_file() and p.suffix.lower() in audio_exts and not p.name.startswith("."))
 
 
 def ingest(conn, files, predict, match=None, on_progress=None, should_stop=None):

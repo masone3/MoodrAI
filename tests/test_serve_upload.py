@@ -3,8 +3,15 @@ import json
 import threading
 from types import SimpleNamespace
 from urllib.parse import quote
-
+import sys
+import os
 import pytest
+from pathlib import Path
+
+# Add project root to sys.path
+current = os.path.dirname(os.path.realpath(__file__))
+parent = os.path.dirname(current)
+sys.path.insert(0, parent)
 
 from codebase.catalogue import has_file, open_db
 from serve import make_server

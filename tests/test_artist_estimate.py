@@ -1,4 +1,12 @@
+import sys
+import os
 import pytest
+from pathlib import Path
+
+# Add project root to sys.path
+current = os.path.dirname(os.path.realpath(__file__))
+parent = os.path.dirname(current)
+sys.path.insert(0, parent)
 
 from codebase.artist_estimate import artist_key, build_index, estimate
 from codebase.catalogue import add_track, open_db, set_album, set_override

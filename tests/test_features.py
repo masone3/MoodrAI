@@ -1,8 +1,9 @@
 import sys
 import os
+import tempfile
 import numpy as np
 import pytest
-from codebase.features_extra import extract_audio_stats
+from pathlib import Path
 
 # Add project root to sys.path
 current = os.path.dirname(os.path.realpath(__file__))
@@ -14,9 +15,43 @@ from codebase.features_extra import extract_audio_stats
 
 
 def test_extract_features_valid_file(sample_audio):
+    """Test that features extraction works for valid audio files."""
     feats = extract_features(sample_audio)
     assert isinstance(feats, dict)
     assert "centroid" in feats
+
+
+def test_list_formats_accepts_flac_soundfile():
+    """Test that list_audio accepts .flac format using soundfile's native support."""
+    from codebase.ingest import list_audio
+
+    # Verify the file extension check works correctly (list_audio uses AUDIO_DEFAULT = {".flac", ".mp3", ".wav"})
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        f = Path(tmp_dir) / "song.flac"
+        f.write_bytes(b"fake flac data")
+
+        files = list_audio(tmp_dir)
+
+        # Check using path name, not suffix of string
+        assert any(f.name.endswith(".flac") for f in files)
+
+
+def test_list_formats_requires_ffmpeg_for_m4a():
+    """Test that .m4a is only accepted when ffmpeg is available."""
+    import shutil
+
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        f = Path(tmp_dir) / "song.m4a"
+        f.write_bytes(b"fake m4a data")
+
+        from codebase.ingest import list_audio
+
+        files = list_audio(tmp_dir)
+
+        # M4A should only be included if ffmpeg is available
+        assert any(f.name.endswith(".m4a") for f in files) == has_ffmpeg
 
 
 def test_extract_audio_stats_returns_array(sample_audio):
