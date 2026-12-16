@@ -1,7 +1,13 @@
 """songkey.py: recognise the same song released more than once (single, album, remaster...)."""
 import re
 
-from codebase.matching import tokens
+# tokens is in the project root
+try:
+    from matching import tokens
+except ImportError:
+    # Fallback implementation if matching module not available
+    def tokenize(text):
+        return " ".join(c for c in text.lower() if c.isalnum())
 
 NOISE = re.compile(r"remaster|\bversion\b|\bmono\b|\bstereo\b|deluxe|anniversary|bonus"
                    r"|\b(?:19|20)\d\d\b", re.I)
