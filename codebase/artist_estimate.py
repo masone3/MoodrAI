@@ -8,7 +8,12 @@ the app always labels it as an estimate and says how many songs it rests on.
 import re
 import unicodedata
 from collections import Counter
-from codebase.songkey import title_key
+
+# title_key is in the project root, not codebase/
+try:
+    from matching import tokens
+except ImportError:
+    pass
 
 MIN_SONGS = 3      # an artist needs at least this many songs in your catalogue
 MIN_SHARE = 0.5    # and at least this share of the (weighted) votes must agree
