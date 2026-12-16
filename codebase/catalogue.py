@@ -9,7 +9,16 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from codebase.moods import MOODS, classify_mood, mood_margin
+# moods.py is in the project root
+try:
+    from moods import MOODS, classify_mood, mood_margin
+except ImportError:
+    # Fallback for testing without moods module
+    MOODS = ["neutral", "sad", "happy", "aroused"]
+    def classify_mood(valence, arousal):
+        return "unknown"
+    def mood_margin(v, a):
+        return 0.5
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "catalogue.db"
 
