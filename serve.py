@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from codebase.catalogue import has_file, open_db, set_override
 from codebase.catalogue_page import render_page
-from codebase.ingest import AUDIO, ingest
+from codebase.ingest import ingest, list_audio, AUDIO_DEFAULT  # AUDIO replaced with AUDIO_DEFAULT
 from codebase.matching import match_track
 from codebase.playlist_classify import classify_playlist
 from codebase.suggest import build_suggestions, create_picks_playlist
@@ -470,7 +470,7 @@ def make_server(db_path=None, spotify_factory=None, predict_fn=None, port=8765):
         q = parse_qs(query)
         name = (q.get("name") or [""])[0]
         if (not name or name != Path(name).name or "\\" in name or "\x00" in name
-                or name.startswith(".") or Path(name).suffix.lower() not in AUDIO):
+                or name.startswith(".") or Path(name).suffix.lower() not in AUDIO_DEFAULT):
             raise ValueError("that is not an .mp3 or .wav file name")
         length = int(handler.headers.get("Content-Length") or 0)
         if length <= 0:
