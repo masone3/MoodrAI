@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moodr catalogue</title>
+<style>
+:root{--bg:#f6f4ef;--fg:#23211e;--muted:#77726a;--line:#dedad1;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:"Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1917;--fg:#ebe8e1;--muted:#9b968c;--line:#34312c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans)}
+main{max-width:880px;margin:0 auto;padding:48px 24px 96px}
+h1{font:500 2rem/1.15 var(--serif);margin:0 0 6px;letter-spacing:-.01em}
+h2{font:500 1.15rem var(--serif);margin:40px 0 4px}
+.sub{color:var(--muted);margin:0 0 28px}
+.axis{color:var(--muted);font-size:.82rem;margin:10px 0 0;max-width:62ch}
+.map{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.cell{display:flex;align-items:center;gap:10px;padding:13px 16px;border:1px solid var(--line);
+  border-radius:6px;background:transparent;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.cell:hover{border-color:var(--muted)}
+.cell.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.cell .name{flex:1;text-transform:capitalize}
+.cell .n{font-variant-numeric:tabular-nums;opacity:.6;font-size:.85rem}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.bar{display:flex;gap:10px;margin:28px 0 0}
+input{flex:1;padding:11px 14px;border:1px solid var(--line);border-radius:6px;background:transparent;
+  color:var(--fg);font:inherit}
+input:focus{outline:none;border-color:var(--muted)}
+.clear{padding:11px 16px;border:1px solid var(--line);border-radius:6px;background:transparent;
+  color:var(--fg);font:inherit;cursor:pointer}
+.clear:hover{border-color:var(--muted)}
+ul{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:1fr auto 36px;gap:18px;align-items:center;
+  padding:15px 0;border-bottom:1px solid var(--line)}
+.title{font:500 1.05rem/1.3 var(--serif)}
+.artist{color:var(--muted);font-size:.88rem;margin-top:2px}
+.tags{display:flex;align-items:center;gap:14px;font-size:.82rem}
+.mood{display:flex;align-items:center;gap:7px;text-transform:capitalize}
+.mark{color:var(--muted);font-size:.7rem;letter-spacing:.07em;text-transform:uppercase}
+.mark.pin{color:var(--fg)}
+.open{display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--line);
+  border-radius:50%;color:var(--fg);text-decoration:none}
+.open:hover{border-color:var(--fg)}
+.empty{color:var(--muted);padding:18px 0}
+@media (max-width:620px){
+  .map{grid-template-columns:1fr}
+  .row{grid-template-columns:1fr 36px}
+  .tags{grid-column:1;flex-wrap:wrap;gap:6px 14px}
+  .open{grid-column:2;grid-row:1}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Moodr catalogue</h1>
+<p class="sub" id="sub"></p>
+<div class="map" id="map"></div>
+<p class="axis">Rows run from high energy (top) to low energy (bottom). Columns run from darker (left) to brighter (right). Energy is the more reliable axis, so moods you pinned by hand are marked “corrected”.</p>
+<div class="bar"><input id="q" type="search" placeholder="Search artist or title"><button class="clear" id="clear">Show all</button></div>
+<section id="new-wrap"><h2>Newly added</h2><ul id="new"></ul></section>
+<h2 id="count"></h2>
+<ul id="list"></ul>
+</main>
+<script>
+const D = [{"title": "Scream", "artist": "Avenged Sevenfold", "file": "Avenged Sevenfold- Scream.mp3", "mood": "intense", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/297d7PwfSFHQXCjqqDXQT2", "added": "2026-11-14T14:06:32+00:00"}, {"title": "Down in a Hole", "artist": "Alice In Chains", "file": "Alice In Chains - Down in a Hole.mp3", "mood": "brooding", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/48zAaZoXJxURbEHzxDDHXy", "added": "2026-11-16T06:02:52+00:00"}, {"title": "A Horse With No Name", "artist": "America", "file": "America - A Horse With No Name.mp3", "mood": "mellow", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/1O2Vf39x6d1gHnNlGV2djQ", "added": "2026-11-16T06:02:53+00:00"}, {"title": "So Far Away", "artist": "Avenged Sevenfold", "file": "Avenged Sevenfold - So Far Away.mp3", "mood": "melancholy", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/7Hr1Ignop7cymbE3FbOtXa", "added": "2026-11-16T06:02:54+00:00"}, {"title": "Holding Out for a Hero", "artist": "Bonnie Tyler", "file": "Bonnie Tyler - Holding Out For A Hero.mp3", "mood": "euphoric", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/004S8bMhFQjnbuqvdh6W71", "added": "2026-11-16T06:02:55+00:00"}, {"title": "With Arms Wide Open", "artist": "Creed", "file": "Creed - With Arms Wide Open.mp3", "mood": "serene", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/0eKyHwckh9vQb8ncZ2DXCs", "added": "2026-11-16T06:02:56+00:00"}, {"title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)", "artist": "Daft Punk, Pharrell Williams, Nile Rodgers", "file": "Daft Punk - Get Lucky.mp3", "mood": "cheerful", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/69kOkLUCkxIZYexIgSG8rq", "added": "2026-11-16T06:02:57+00:00"}, {"title": "Bodies", "artist": "Drowning Pool", "file": "Drowning Pool - Bodies.mp3", "mood": "intense", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/7CpbhqKUedOIrcvc94p60Y", "added": "2026-11-16T06:02:58+00:00"}, {"title": "Hotel California - 2013 Remaster", "artist": "Eagles", "file": "Eagles - Hotel California.mp3", "mood": "neutral", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/40riOy7x9W7GXjyGp4pjAv", "added": "2026-11-16T06:02:59+00:00"}, {"title": "September", "artist": "Earth, Wind & Fire", "file": "Earth, Wind & Fire - September.mp3", "mood": "euphoric", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/2grjqo0Frpf2okIBiifQKs", "added": "2026-11-16T06:03:00+00:00"}, {"title": "Tears in Heaven", "artist": "Eric Clapton", "file": "Eric Clapton - Tears In Heaven.mp3", "mood": "melancholy", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/1kgdslQYmeTR4thk9whoRw", "added": "2026-11-16T06:03:01+00:00"}, {"title": "The Chain - 2004 Remaster", "artist": "Fleetwood Mac", "file": "Fleetwood Mac - The Chain.mp3", "mood": "neutral", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/5e9TFTbltYBg2xThimr0rU", "added": "2026-11-16T06:03:02+00:00"}, {"title": "My Hero", "artist": "Foo Fighters", "file": "Foo Fighters - My Hero.mp3", "mood": "energetic", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/4dVbhS6OiYvFikshyaQaCN", "added": "2026-11-16T06:03:03+00:00"}, {"title": "Drive", "artist": "Incubus", "file": "Incubus - Drive.mp3", "mood": "mellow", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/7nnWIPM5hwE3DaUBkvOIpy", "added": "2026-11-16T06:03:04+00:00"}, {"title": "Wish You Were Here", "artist": "Incubus", "file": "Incubus - Wish You Were Here.mp3", "mood": "serene", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/6KtLECDztnah63TNmV4Plw", "added": "2026-11-16T06:03:04+00:00"}, {"title": "Take Me Home, Country Roads", "artist": "John Denver", "file": "John Denver - Take Me Home, Country Roads.mp3", "mood": "mellow", "pinned": false, "borderline": true, "match": "matched", "url": "https://open.spotify.com/track/1QbOvACeYanja5pbnJbAmk", "added": "2026-11-16T06:03:05+00:00"}, {"title": "Open Arms (2022 Remaster)", "artist": "Journey", "file": "Journey - Open Arms.mp3", "mood": "serene", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/29vqBtjJTBLS1f8dKJS4Ht", "added": "2026-11-16T06:03:06+00:00"}, {"title": "Separate Ways (Worlds Apart) [2024 Remaster]", "artist": "Journey", "file": "Journey - Separate Ways (Worlds Apart).mp3", "mood": "euphoric", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/59XnaH9k3ZYBUpBHM6PAfE", "added": "2026-11-16T06:03:07+00:00"}, {"title": "Daughter - Remastered", "artist": "Pearl Jam", "file": "Pearl Jam - Daughter.mp3", "mood": "mellow", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/53eJFr4Mfbw5PXJ01K6cFw", "added": "2026-11-16T06:03:08+00:00"}, {"title": "Go With The Flow", "artist": "Queens of the Stone Age", "file": "Queens Of The Stone Age - Go With The Flow.mp3", "mood": "energetic", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/45DElIx0dXqUH4A88yQFdE", "added": "2026-11-16T06:03:09+00:00"}, {"title": "Karma Police", "artist": "Radiohead", "file": "Radiohead - Karma Police.mp3", "mood": "brooding", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/63OQupATfueTdZMWTxW03A", "added": "2026-11-16T06:03:10+00:00"}, {"title": "Bulls On Parade", "artist": "Rage Against The Machine", "file": "Rage Against The Machine - Bulls On Parade.mp3", "mood": "intense", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/0tZ3mElWcr74OOhKEiNz1x", "added": "2026-11-16T06:03:11+00:00"}, {"title": "Give It Away", "artist": "Red Hot Chili Peppers", "file": "Red Hot Chili Peppers - Give It Away.mp3", "mood": "energetic", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/0uppYCG86ajpV2hSR3dJJ0", "added": "2026-11-16T06:03:12+00:00"}, {"title": "Reelin' In The Years", "artist": "Steely Dan", "file": "Reelin' In The Years.mp3", "mood": "cheerful", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/1x1XQqhBViz4opcpwc7FVs", "added": "2026-11-16T06:03:13+00:00"}, {"title": "Psychosocial", "artist": "Slipknot", "file": "Slipknot - Psychosocial.mp3", "mood": "intense", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/2MvIMgtWyK88OiPi0J8Dg3", "added": "2026-11-16T06:03:14+00:00"}, {"title": "It's Been Awhile", "artist": "Staind", "file": "Staind - It's Been Awhile.mp3", "mood": "brooding", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/25CMmGsl22APKhfuj4Tp7j", "added": "2026-11-16T06:03:15+00:00"}, {"title": "So Far Away", "artist": "Staind", "file": "Staind - So Far Away.mp3", "mood": "melancholy", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/6FOpPA0a80RuBqqgDozvja", "added": "2026-11-16T06:03:16+00:00"}, {"title": "Do It Again", "artist": "Steely Dan", "file": "Steely Dan - Do It Again.mp3", "mood": "neutral", "pinned": true, "borderline": false, "match": "matched", "url": "https://open.spotify.com/track/2LXISHBkx8FyoxCBkckh19", "added": "2026-11-16T06:03:17+00:00"}];
+const LAYOUT = [["intense", "energetic", "euphoric"], ["brooding", "neutral", "cheerful"], ["melancholy", "mellow", "serene"]];
+const COLORS = {"intense": "#b4474f", "energetic": "#c9763c", "euphoric": "#c9a63a", "brooding": "#7a5f9a", "neutral": "#8c8a83", "cheerful": "#7f9f4e", "melancholy": "#4f6fa8", "mellow": "#4a9a8f", "serene": "#5aa0b8"};
+const PLAY = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>';
+let mood = null, q = "";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;   // textContent, never innerHTML: titles stay plain text
+  return e;
+};
+const dot = m => { const d = el("span", "dot"); d.style.background = COLORS[m] || "gray"; return d; };
+const counts = {};
+D.forEach(t => counts[t.mood] = (counts[t.mood] || 0) + 1);
+
+LAYOUT.forEach(row => row.forEach(m => {
+  const b = el("button", "cell");
+  b.dataset.mood = m;
+  b.append(dot(m), el("span", "name", m), el("span", "n", String(counts[m] || 0)));
+  b.onclick = () => { mood = (mood === m) ? null : m; render(); };
+  $("map").append(b);
+}));
+
+function row(t) {
+  const li = el("li", "row");
+  const main = el("div");
+  main.append(el("div", "title", t.title), el("div", "artist", t.artist));
+  const tags = el("div", "tags");
+  const mo = el("span", "mood");
+  mo.append(dot(t.mood), t.mood);
+  tags.append(mo);
+  if (t.pinned) tags.append(el("span", "mark pin", "corrected"));
+  else if (t.borderline) tags.append(el("span", "mark", "borderline"));
+  if (t.match === "review") tags.append(el("span", "mark", "check match"));
+  if (t.match === "no_match") tags.append(el("span", "mark", "no spotify match"));
+  li.append(main, tags);
+  if (t.url.startsWith("https://open.spotify.com/")) {
+    const a = el("a", "open");
+    a.innerHTML = PLAY;   // fixed icon markup only; no song data ever goes through innerHTML
+    a.href = t.url; a.target = "_blank"; a.rel = "noopener";
+    a.title = "Open in Spotify"; a.setAttribute("aria-label", "Open " + t.title + " in Spotify");
+    li.append(a);
+  } else {
+    li.append(el("span"));
+  }
+  return li;
+}
+
+function fill(ul, items) {
+  if (!items.length) { ul.replaceChildren(el("li", "empty", "No songs here yet.")); return; }
+  ul.replaceChildren(...items.map(row));
+}
+
+function render() {
+  document.querySelectorAll(".cell").forEach(b => {
+    b.classList.toggle("on", b.dataset.mood === mood);
+    b.setAttribute("aria-pressed", String(b.dataset.mood === mood));
+  });
+  $("new-wrap").hidden = Boolean(mood || q);
+  fill($("new"), [...D].sort((a, b) => b.added.localeCompare(a.added)).slice(0, 8));
+  const list = D.filter(t => (!mood || t.mood === mood) &&
+      (!q || (t.title + " " + t.artist + " " + t.file).toLowerCase().includes(q)))
+    .sort((a, b) => (a.artist + a.title).localeCompare(b.artist + b.title));
+  $("count").textContent = list.length + " of " + D.length + " songs" + (mood ? " · " + mood : "");
+  fill($("list"), list);
+}
+
+$("q").oninput = e => { q = e.target.value.trim().toLowerCase(); render(); };
+$("clear").onclick = () => { mood = null; q = ""; $("q").value = ""; render(); };
+$("sub").textContent = D.length + " songs · " + D.filter(t => t.pinned).length +
+    " corrected by you · generated 2026-11-25 22:32";
+render();
+</script>
+</body>
+</html>
