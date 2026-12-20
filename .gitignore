@@ -15,6 +15,7 @@ __pycache__/
 .data/DEAM/
 prediction_history.csv
 .user_correction.pkl
+.user/
 .prediction_history.csv
 .dot_spotify_cache
 .spotify_cache

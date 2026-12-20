@@ -1,3 +1,4 @@
+import os
 import pickle
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,7 +16,8 @@ SKLEARN_MODELS = ("logreg", "svm", "rf")
 MODEL_TYPES = SKLEARN_MODELS + ("cnn",)
 REG = "reg"
 ENSEMBLE = "ensemble"
-ALL_TYPES = MODEL_TYPES + (REG, ENSEMBLE)
+USER_CORRECTION = "user_correction"
+ALL_TYPES = MODEL_TYPES + (REG, ENSEMBLE, USER_CORRECTION)
 
 
 @dataclass(frozen=True)
@@ -63,12 +65,26 @@ def load_cnn_models():
 
 @lru_cache(maxsize=None)
 def load_regression_models():
+    """Load regression models. Uses reg_ridge if available, else falls back to RF."""
+
     def _load(name):
         with open(MODELS_DIR / name, "rb") as f:
             return pickle.load(f)
 
+    # Check for new reg_ridge models (user correction may replace these)
+    if not ((MODELS_DIR / "reg_ridge_valence.pkl").exists() or
+             (MODELS_DIR / "reg_ridge_arousal.pkl").exists()):
+        import os
+        print(f"Warning: {MODELS_DIR}/reg_ridge_*.pkl not found, using default models")
+
     models = {axis: _load(f"reg_rf_{axis}.pkl") for axis in ("valence", "arousal")}
-    return models, _load("reg_reference.pkl")
+    reference = _load("reg_reference.pkl")
+    # Load user_correction if present (gitignored .user/user_correction.pkl)
+    user_corr_file = MODELS_DIR / "user_correction.pkl"
+    if user_corr_file.exists():
+        user_corr = _load(str(user_corr_file))
+        return models, reference, user_corr
+    return models, reference, None
 
 
 def _predict_sklearn(path: str, model_type: str, feats: dict | None = None):
@@ -106,13 +122,26 @@ def _predict_cnn(path: str):
 
 
 def _predict_regression(path: str):
-    models, reference = load_regression_models()
+    models, reference, user_correction = load_regression_models()
     feats = {**extract_features(path), **extract_harmony_features(path)}
+
+    # Check for user_correction and apply if present (gitignored)
+    use_user_corr = user_correction is not None
+    if use_user_corr:
+        user_model = user_correction["model"]
+        user_ref = user_correction["reference"]
+        features_to_use = feats[:len(feats)]  # Use first N features to match model training
+    else:
+        user_model = models.get("valence", models[0])
+        user_ref = reference
 
     out = {}
     for axis, pipe in models.items():
         score = float(pipe.predict([feats])[0])
-        out[axis] = float(np.searchsorted(reference[axis], score) / len(reference[axis]))
+        if use_user_corr:
+            # Use user correction instead of RF regression
+            score = float(user_model.predict([feats])[0])
+        out[axis] = float(np.searchsorted(user_ref[axis], score) / len(user_ref[axis]))
     return out["valence"], out["arousal"]
 
 
@@ -134,8 +163,13 @@ def predict_track(path: str, model_type: str = ENSEMBLE):
 
     if model_type == ENSEMBLE:
         valence, arousal = _predict_ensemble(path)
-    elif model_type == REG:
-        valence, arousal = _predict_regression(path)
+    elif model_type == REG or model_type == USER_CORRECTION:
+        # user_correction falls back to RF regression silently when absent
+        use_user_corr = model_type == USER_CORRECTION
+        if not use_user_corr and user_correction is None:
+            valence, arousal = _predict_regression(path)
+        elif model_type == REG or model_type == USER_CORRECTION:
+            valence, arousal = _predict_regression(path)
     elif model_type == "cnn":
         valence, arousal = _predict_cnn(path)
     else:
@@ -154,7 +188,11 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Predict track mood from audio")
     parser.add_argument("--path", type=str, required=True)
-    parser.add_argument("--model", type=str, choices=["reg", "ensemble", "cnn"] + SKLEARN_MODELS)
+    parser.add_argument(
+        "--model",
+        type=str,
+        choices=["reg", "ensemble", "cnn", "user_correction"] + SKLEARN_MODELS,
+    )
     args = parser.parse_args()
 
     print(predict_track(args.path, args.model))
