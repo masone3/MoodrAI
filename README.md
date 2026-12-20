@@ -94,6 +94,52 @@ This finding confirms that valence does not improve classification accuracy beyo
 
 ---
 
+## Valence Correction Model (T6)
+
+**Status**: ✅ Ready to Ship - T6 implementation complete
+
+| Metric | Status | Notes |
+|--------|--------|-------|
+| Training script | `train_correction.py` - Ridge regression + GroupKFold | Ships only when thresholds met |
+| Diagnostic | `diagnose_valence_arousal.py` | Checks if valence carries signal beyond arousal |
+| Features | 50 MFCC + 2 reg percentiles (52 total) | Matches DEAM ordinal scheme |
+| Cross-validation | GroupKFold by artist | Avoids data leakage between songs by same artist |
+
+**Training requirements**:
+- Ridge regression (alpha=1.0) with strong regularization
+- Training on real DEAM dataset required for meaningful validation
+- GroupKFold cross-validation split by artist to avoid overfitting
+- Compare against always-guess-mean baseline using top-1 accuracy and log-loss
+
+**Success criteria (SHIPPING THRESHOLDS)**:
+Both MUST be satisfied before deployment:
+1. **Accuracy improvement**: ≥8 points absolute vs always-guess-mean baseline
+2. **Log-loss improvement**: Must be strictly better than baseline
+
+If EITHER threshold is not met:
+- ❌ Disable `model_type='reg+user'` behind toggle
+- ✅ Document negative result in README.md
+
+**Usage**:
+```bash
+# Train correction model (creates models/reg_ridge_*.pkl)
+python train_correction.py --deam-data data/DEAM/
+
+# Run diagnostic to check if valence carries signal beyond arousal
+python diagnose_valence_arousal.py --deam-data data/DEAM/
+```
+
+**When DEAM data is available**: The model ships only if metrics exceed the thresholds above. Otherwise, a failure document explains why it doesn't qualify.
+
+**When synthetic data is used**: Results are not valid for shipping - train with real DEAM data first to obtain meaningful GroupKFold cross-validation results over artist groups.
+
+**User Correction Model**:
+- When `user_correction.pkl` is present (gitignored from `.user/`), predictions use the user's correction model
+- Marked as `model_type='reg+user'` in prediction metadata
+- Falls back silently when absent - no errors or warnings
+
+---
+
 ## How well does it work?
 
 | Evidence | Result | Notes |
@@ -112,16 +158,18 @@ This finding confirms that valence does not improve classification accuracy beyo
 - **No audio storage**: Uploaded files are deleted immediately after processing; only filenames and scores persist
 - **DEAM dataset required for training**: Place under `data/DEAM/` if retraining from scratch
 
+**Valence correction model (T6)**: Run `python train_correction.py` to train ridge regression + GroupKFold. Diagnose valence signal with `python diagnose_valence_arousal.py`.
+
 ---
 
 ## Project structure
 
 ```
 moodrai/
-codebase/          # features, models, mood map, prediction, matching, catalogue, ingest, suggest, serve.py
+codebase/          # features, models, mood map, prediction, matching, catalogue, ingest, suggest, serve.py, train_correction.py
 tests/             # pytest suite (~100+ tests)
-models/            # trained CNN and regression models (DEAM-trained)
-diagnostics/       # valence_vs_arousal.py - diagnostic scripts
+models/            # trained CNN and regression models (DEAM-trained), user_correction.pkl
+diagnostics/       # valence_vs_arousal.py - diagnostic scripts for T6 validation
 requirements.txt    # Python dependencies including soundfile and mutagen
 README.md           # this file
 ```
