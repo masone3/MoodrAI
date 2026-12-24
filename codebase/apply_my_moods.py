@@ -4,7 +4,6 @@ import pandas as pd
 from codebase.catalogue import open_db, set_override
 from codebase.moods import MOODS
 
-
 def main():
     mine = pd.read_csv("data/validation/my_moods.csv")
     conn = open_db()

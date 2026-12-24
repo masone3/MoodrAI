@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import argparse
 import os
 import random
@@ -8,7 +9,7 @@ import pickle
 from torch.utils.data import DataLoader, random_split, Subset, WeightedRandomSampler
 
 from codebase.data_loader import load_deam_annotations, add_binary_labels
-from codebase.features import extract_features
+from codebase.features import extract_features, extract_mel_spectrogram
 from codebase.baseline_classifier import train_baseline_model
 from codebase.cnn_model import (
     MusicMoodCNN,

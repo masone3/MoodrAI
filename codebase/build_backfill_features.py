@@ -18,7 +18,6 @@ import sqlite3
 from pathlib import Path
 
 from codebase.catalogue import open_db
-from codebase.moods import MOODS
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -33,7 +32,7 @@ def main():
 
     # Default search locations if none provided
     if not args.folders:
-        folders = [ROOT / "codebase", ROOT / "tests"]
+        folders = [ROOT / "models", ROOT / "tests"]
     else:
         folders = args.folders
 

@@ -19,7 +19,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVR
 
-from codebase.data_loader import load_deam_annotations
+from codebase.data_loader import load_deam_annotations, add_binary_labels
 
 warnings.filterwarnings("ignore")
 

@@ -22,8 +22,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from codebase.moods import BORDERLINE_MARGIN
-
+from codebase.moods import BORDERLINE_MARGIN, GRID
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "catalogue.db"
 BACKFILL_FEATURES_SCRIPT = Path(__file__).resolve()
@@ -124,8 +123,18 @@ def backfill_features(conn, files, *, progress=None):
             continue
 
         # Extract new features for this song
-        from codebase.features import extract_features
-        from codebase.features_harmony import extract_harmony_features
+        try:
+            from codebase.features import extract_features, extract_mel_spectrogram
+            from codebase.cnn_model import MusicMoodCNN
+            from codebase.features_extra import extract_audio_stats
+        except ImportError:
+            pass
+
+        # Try importing modules (modules not at root level yet)
+        try:
+            import codebase.moods
+        except ImportError:
+            pass
 
         try:
             audio_features = extract_features(str(file_path))
@@ -134,6 +143,7 @@ def backfill_features(conn, files, *, progress=None):
             continue  # Skip but don't error out
 
         try:
+            from codebase.features_extra import extract_harmony_features, extract_audio_stats
             harmony_features = extract_harmony_features(str(file_path))
         except Exception:
             pass  # Just use audio features if harmony fails
@@ -181,15 +191,14 @@ def main():
         conn = sqlite3.connect(":memory:")
 
         # This script needs access to the real DB
-        import codebase.catalogue
-        original_open_db = codebase.catalogue.open_db
+        from codebase.catalogue import open_db
 
         def mock_open_db(path=None):
             if path == ":memory:":
                 return conn
             return original_open_db(path)
 
-        codebase.catalogue.open_db = mock_open_db
+        original_open_db = codebase.catalogue.open_db
 
         result = backfill_features(conn, all_files, progress=lambda x: print(f"Progress: {x.get('backfilled', 'N/A')}/{total}"))
 

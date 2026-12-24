@@ -12,10 +12,9 @@ import warnings
 warnings.filterwarnings("ignore")
 
 from codebase.catalogue import mood_counts, open_db
-from codebase.ingest import ingest, list_audio
+from codebase.ingest import ingest, list_audio, AUDIO_DEFAULT
 from codebase.matching import match_track
 from codebase.predict import ALL_TYPES, REG, predict_track
-
 
 def main():
     ap = argparse.ArgumentParser()

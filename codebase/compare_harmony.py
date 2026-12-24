@@ -5,7 +5,7 @@ import pandas as pd
 from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import KFold, cross_val_predict
 
-from train_regression import load_data, make_pipeline
+from codebase.train_regression import load_data, make_pipeline
 
 warnings.filterwarnings("ignore")
 

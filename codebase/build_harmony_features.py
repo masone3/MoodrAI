@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 from tqdm import tqdm
 
-from codebase.features_harmony import extract_harmony_features
+from codebase.features_extra import extract_harmony_features
 
 warnings.filterwarnings("ignore")
 

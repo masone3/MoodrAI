@@ -6,9 +6,9 @@ import numpy as np
 import os
 import pickle
 
-from codebase.features import extract_features
+from codebase.features import extract_features, extract_mel_spectrogram
 from codebase.features_extra import extract_audio_stats
-from codebase.cnn_model import MusicMoodCNN, extract_mel_spectrogram
+from codebase.cnn_model import MusicMoodCNN
 from codebase.catalogue_page import COLORS
 from codebase.moods import CUTS, GRID, classify_mood
 from codebase.predict import ENSEMBLE, MODEL_TYPES, REG, feature_columns, predict_track

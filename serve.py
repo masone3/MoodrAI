@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Moodr as a local app: the catalogue page plus buttons that use your Spotify login.
 

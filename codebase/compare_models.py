@@ -1,7 +1,7 @@
 """Compare each model's scores with your own mood ratings."""
 import pandas as pd
 
-from codebase.moods import GRID, band, classify_mood
+from codebase.moods import GRID, BORDERLINE_MARGIN
 
 SCORES = "data/validation/ratings.csv"
 MINE = "data/validation/my_moods.csv"
