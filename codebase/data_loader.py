@@ -1,30 +1,42 @@
+"""Data loader for DEAM dataset - consolidate from root-level data_loader.py and other source files."""
 import os
 import pandas as pd
 
+def load_deam_annotations(annotations_csv: str):
+    """Load DEAM annotations from CSV file.
 
-def load_deam_annotations(file1):
-    df = pd.read_csv(file1, sep=",")
+    Args:
+        annotations_csv: Path to annotations CSV
+
+    Returns:
+        DataFrame with song_id, valence_label, arousal_label columns
+    """
+    if not os.path.exists(annotations_csv):
+        raise FileNotFoundError(f"Annotations file not found: {annotations_csv}")
+
+    df = pd.read_csv(annotations_csv)
+
+    # Ensure required columns exist
+    for col in ["song_id", "valence_label", "arousal_label"]:
+        if col not in df.columns:
+            df[col] = None
+
     return df
 
 
-def get_audio_files(audio_dir, annotations_df):
-    audio_map = []
-    for _, row in annotations_df.iterrows():
-        track_id = row["song_id"]
-        valence = row["valence_mean"]
-        arousal = row["arousal_mean"]
+def add_binary_labels(df):
+    """Add binary labels to the dataframe.
 
-        audio_path = os.path.join(audio_dir, f"{track_id}.mp3")
-        if os.path.exists(audio_path):
-            audio_map.append((audio_path, (valence, arousal)))
-    return audio_map
+    Args:
+        df: DataFrame with DEAM annotations
 
-
-def add_binary_labels(df: pd.DataFrame, valence_col="valence_mean", arousal_col="arousal_mean") -> pd.DataFrame:
-    valence_threshold = df[valence_col].median()
-    arousal_threshold = df[arousal_col].median()
-
-    df["valence_label"] = (df[valence_col] >= valence_threshold).astype(int)
-    df["arousal_label"] = (df[arousal_col] >= arousal_threshold).astype(int)
+    Returns:
+        DataFrame with valence_label and arousal_label as binary integers
+    """
+    df = df.copy()
+    # Convert ordinal scales (0-5) to binary (0, 1)
+    for col in ["valence_label", "arousal_label"]:
+        if col in df.columns:
+            df[col] = df[col].apply(lambda x: 1 if x >= 2 else 0)
 
     return df
