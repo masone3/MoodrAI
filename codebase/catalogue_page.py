@@ -4,6 +4,7 @@ catalogue_page.py
 Turn the catalogue database into one self-contained HTML page.
 """
 
+import sqlite3
 import base64
 import io
 import json
@@ -38,25 +39,36 @@ COLORS = {
 }
 
 
-def song_rows(conn):
+def song_rows(conn, allowlist=None):
+    conn.row_factory = sqlite3.Row
+
+    query = "SELECT * FROM catalogue"
+    params = []
+
+    if allowlist:
+        query += " WHERE id IN (%s)" % ",".join("?" * len(allowlist))
+        params = list(allowlist)
+
     rows = []
 
-    for row in conn.execute("SELECT * FROM tracks"):
-        pinned = bool(row["mood_override"])
+    for row in conn.execute(query, params):
+        pinned = bool(row["mood"])
+        margin = row["margin"]
 
         rows.append({
             "title": row["title"] or Path(row["file"]).stem,
             "artist": row["artist"] or "",
-            "file": row["file"],
+            "file": Path(row["file"]).name,   # don't leak local directories
             "mood": row["mood"],
             "pinned": pinned,
             "borderline": (
                 not pinned
-                and row["margin"] < BORDERLINE_MARGIN
+                and margin is not None
+                and margin < BORDERLINE_MARGIN
             ),
             "match": row["match_status"],
             "url": row["spotify_url"] or "",
-            "added": row["added_at"],
+            "added": row["added_at"] or "",
         })
 
     return rows
@@ -116,7 +128,7 @@ def asset_uri(path, max_height):
         return ""
 
 
-def render_page(conn, assets_dir=ASSETS):
+def render_page(conn, assets_dir=ASSETS, allowlist=None):
     layout = [
         [
             GRID[(arousal, valence)]
@@ -152,7 +164,7 @@ def render_page(conn, assets_dir=ASSETS):
             else ""
         )
     data = json.dumps(
-        song_rows(conn),
+        song_rows(conn, allowlist),
         ensure_ascii=False,
     ).replace("</", "<\\/")
 

@@ -10,12 +10,13 @@ import numpy as np
 from codebase.moods import BORDERLINE_MARGIN, GRID, CUTS, band, classify_mood, mood_margin
 from codebase.cnn_model import MusicMoodCNN, extract_mel_spectrogram
 
-
 ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = ROOT / "models"
 
-SKLEARN_MODELS = ("logreg", "svm", "rf")
+ENSEMBLE = "ensemble"
 REG = "reg"
+SKLEARN_MODELS = ("logreg", "svm", "rf")
+ALL_TYPES = ["reg", "ensemble", "user"]
 USER_CORRECTION = "user_correction"
 
 

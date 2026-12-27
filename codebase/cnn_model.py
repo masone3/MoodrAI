@@ -33,7 +33,7 @@ def _librosa_loading(audio_path):
         # Fallback for librosa-based audio loading when not available
         raise ModuleError(f"Audio loading requires librosa. Install with: pip install librosa")
 
-from torch import trange
+from tqdm import trange
 
 from codebase.features import extract_mel_spectrogram, extract_audio_stats
 
