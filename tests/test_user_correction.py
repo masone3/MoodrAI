@@ -19,22 +19,32 @@ def test_load_deam_annotations_imports():
 
 
 def test_user_correction_model_structure():
-    """Test that user_correction model structure matches expected format."""
+    """Check the structure of a trained user-correction artifact."""
 
     MODELS_DIR = Path("codebase") / "models"
     user_corr_file = MODELS_DIR / "user_correction.pkl"
 
-    if user_corr_file.exists():
-        with open(user_corr_file, "rb") as f:
-            data = pickle.load(f)
+    if not user_corr_file.exists():
+        print("Skipping: user correction model has not been trained yet")
+        return
 
-        assert isinstance(data, dict), "User correction should be a dict"
+    with open(user_corr_file, "rb") as f:
+        data = pickle.load(f)
 
-        # Check expected keys
-        has_model = "model" in str(type(data).__name__) or any(k in str(data) for k in ["model"])
-        has_reference = "reference" in data or any("ref" in k for k in data.keys())
+    assert isinstance(data, dict)
 
-        print(f"✓ User correction model structure: has model={has_model}, reference={has_reference}")
+    assert data["format"] == "moodrai.user_correction"
+    assert data["schema_version"] == 1
+
+    assert "models" in data
+    assert "valence" in data["models"]
+    assert "arousal" in data["models"]
+
+    assert "feature_columns" in data
+    assert isinstance(data["feature_columns"], list)
+
+    assert "training" in data
+    assert "cross_validation" in data
 
 
 def test_train_correction_integration():

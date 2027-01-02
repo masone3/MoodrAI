@@ -4,8 +4,13 @@ import pytest
 import os
 
 
-MODEL_PATH = os.path.join(
-    os.path.dirname(__file__), "..", "models", "logreg_valence_model.pkl"
+from pathlib import Path
+
+MODEL_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "codebase"
+    / "models"
+    / "logreg_valence_model.pkl"
 )
 
 

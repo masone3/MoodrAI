@@ -1,4 +1,4 @@
-from codebase.songkey import title_key
+from codebase import title_key
 
 
 def test_release_labels_are_ignored():

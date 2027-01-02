@@ -1,21 +1,33 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+
 import torch
 import pandas as pd
 import numpy as np
 import os
 import pickle
 
-from codebase.features import extract_features, extract_mel_spectrogram
-from codebase.features_extra import extract_audio_stats
+from codebase.features import (
+    extract_features,
+    extract_mel_spectrogram,
+    extract_audio_stats,
+)
 from codebase.cnn_model import MusicMoodCNN
 from codebase.catalogue_page import COLORS
 from codebase.moods import CUTS, GRID, classify_mood
-from codebase.predict import ENSEMBLE, MODEL_TYPES, REG, feature_columns, predict_track
+from codebase.predict import (
+    ENSEMBLE,
+    SKLEARN_MODELS,
+    REG,
+    predict_track,
+)
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
+
+# Model types supported by the GUI comparison feature.
+MODEL_TYPES = SKLEARN_MODELS
 
 class MusicMoodGUI:
     def __init__(self, root):
@@ -77,12 +89,6 @@ class MusicMoodGUI:
 
         self.apply_model_selection()
 
-        try:
-            self.feature_cols = list(feature_columns())
-            print(f"GUI loaded {len(self.feature_cols)} training features")
-        except Exception as e:
-            messagebox.showerror("Error", f"Could not load feature columns: {e}")
-            self.feature_cols = None
 
     def apply_model_selection(self, *args):
         self.model_type = self.model_type_var.get()

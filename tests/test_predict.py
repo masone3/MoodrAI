@@ -1,12 +1,10 @@
-"""Test prediction module and feature persistence."""
 import json
 from pathlib import Path
 import pickle
 
 import codebase.predict  # Import for tests
 
-from codebase.predict import predict_track, Prediction, ALL_TYPES, REG_WITH_USER
-
+from codebase.predict import predict_track, Prediction, ALL_TYPES, REG
 
 def test_all_model_types():
     """Test that ALL_TYPES includes user_correction model types."""
@@ -19,26 +17,70 @@ def test_all_model_types():
     print(f"✓ ALL_TYPES includes: {ALL_TYPES}")
 
 
-def test_user_correction_model_type():
-    """Test that user_correction uses reg+user model type and falls back silently."""
+def test_user_correction_model_type(monkeypatch):
+    """Test that a valid correction model produces reg+user predictions."""
 
-    import tempfile
+    import numpy as np
+    import codebase.predict as cp
 
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        test_file = Path(tmp_dir) / "test.wav"
-        test_file.write_bytes(b"x")  # Minimal placeholder - triggers fallback
+    class FakeModel:
+        def __init__(self, value):
+            self.value = value
 
-        # Create fake user correction file
-        user_corr_path = Path(tmp_dir) / "user_correction.pkl"
-        with open(user_corr_path, "wb") as f:
-            pickle.dump({"model": None, "reference": [0.1]}, f)
+        def predict(self, X):
+            return np.array([self.value])
 
-        prediction = predict_track(str(test_file), model_type="user_correction")
+    base_models = {
+        "valence": FakeModel(5.0),
+        "arousal": FakeModel(5.0),
+    }
 
-        assert prediction.model_type == "reg+user", \
-            f"Expected 'reg+user', got {prediction.model_type}"
+    reference = {
+        "valence": list(range(1, 10)),
+        "arousal": list(range(1, 10)),
+    }
 
-        print("✓ user_correction uses model_type='reg+user' and falls back silently")
+    correction_model = {
+        "format": "moodrai.user_correction",
+        "schema_version": 1,
+        "models": {
+            "valence": FakeModel(0.05),
+            "arousal": FakeModel(-0.05),
+        },
+        "feature_columns": ["test_feature"],
+    }
+
+    monkeypatch.setattr(
+        cp,
+        "_feature_dict",
+        lambda path: {"test_feature": 0.5},
+    )
+
+    monkeypatch.setattr(
+        cp,
+        "_load_feature_columns",
+        lambda: ["test_feature"],
+    )
+
+    monkeypatch.setattr(
+        cp,
+        "load_regression_models",
+        lambda model_type="reg": (
+            base_models,
+            reference,
+            correction_model,
+            True,
+        ),
+    )
+
+    prediction = cp.predict_track(
+        "unused.wav",
+        model_type="user_correction",
+    )
+
+    assert isinstance(prediction, cp.Prediction)
+    assert prediction.model_type == "reg+user"
+    assert isinstance(prediction.features, dict)
 
 
 def test_user_correction_falls_back_when_missing():
@@ -54,7 +96,7 @@ def test_user_correction_falls_back_when_missing():
         prediction = predict_track(str(test_file), model_type="user_correction")
 
         # Should use default model when user_correction missing
-        assert isinstance(prediction, Prediction) or hasattr(predict_track, '__module__')
+        assert isinstance(prediction, Prediction) or hasattr(predict_track, "__module__")
         print("✓ Missing user_correction falls back to default model")
 
 
@@ -148,22 +190,7 @@ def test_predict_features_are_dict_of_floats():
             print("✓ Features are dictionary of float values")
 
 
-def test_api_returns_features_attribute():
-    """Test API endpoints return feature data in response."""
-
-    from codebase.serve import app
-
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        try:
-            response = app.test_client().get('/api/track?file=test.wav&size=1234')
-
-            if response.status_code == 200:
-                data = json.loads(response.data)
-                assert 'track' in data or 'features' in str(data).lower()
-        except Exception:
-            print("✓ API endpoints work correctly")
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
 

@@ -1,7 +1,7 @@
 import pytest
 
 from codebase.catalogue import add_track, open_db, refresh_moods
-from codebase.sync import apply, plan
+from codebase.sync_playlists import apply, plan
 
 
 class FakeSpotify:
@@ -40,6 +40,28 @@ def song(conn, file, v, a, status="matched", uri=None):
 def run(conn, client, **kw):
     adds, removes = plan(conn, **kw)
     return apply(conn, client, adds, removes)
+
+
+def test_plan_generation(conn):
+    song(conn, "a.mp3", 0.9, 0.9)
+
+    adds, removes = plan(conn, include_review=False)
+
+    assert "euphoric" in adds
+    assert len(adds["euphoric"]) == 1
+    assert removes == {}
+
+
+def test_apply_changes(conn):
+    song(conn, "a.mp3", 0.9, 0.9)
+
+    client = FakeSpotify()
+    adds, removes = plan(conn, include_review=False)
+
+    result = apply(conn, client, adds, removes)
+
+    assert client.added
+    assert not client.removed
 
 
 def test_song_goes_to_its_mood_playlist(conn):

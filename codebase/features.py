@@ -102,40 +102,51 @@ def extract_features(audio_path, n_mfcc=20) -> dict:
     return features
 
 
-def extract_mel_spectrogram(path, sr=22050, n_mels=128, duration: float = 30.0):
-    """Extract mel-spectrogram from audio file.
-
-    Args:
-        path: Path to audio file
-        sr: Sample rate (default 22050)
-        n_mels: Number of mel-bands (default 128)
-        duration: Duration of audio in seconds (default 30)
-
-    Returns:
-        Mel-spectrogram array in dB scale
+def extract_mel_spectrogram(path, sr=22050, n_mels=128, duration=30.0):
+    """
+    Extract a mel-spectrogram in decibel scale.
     """
     import librosa
+    import numpy as np
 
     y, sr = librosa.load(path, sr=sr, duration=duration)
-    mel = librosa.feature.melspectrogram(y=y, sr=sr, n_mels=n_mels)
-    mel_db = librosa.power_to_db(mel, ref=np.max)
-    return mel_db
+
+    if y.size == 0:
+        raise ValueError(f"No readable audio found in: {path}")
+
+    mel = librosa.feature.melspectrogram(
+        y=y,
+        sr=sr,
+        n_mels=n_mels,
+    )
+
+    return librosa.power_to_db(mel, ref=np.max)
 
 
 def save_spectrogram_image(S_dB, output_path):
-    """Save spectrogram as image file.
-
-    Args:
-        S_dB: Spectrogram array in dB
-        output_path: Output path for saved image
     """
+    Save a spectrogram as an image.
+    """
+    import librosa
+    import librosa.display
     import matplotlib.pyplot as plt
 
     plt.figure(figsize=(3, 3))
-    librosa.display.specshow(S_dB, sr=22050, x_axis=None, y_axis=None)
-    plt.axis('off')
+
+    librosa.display.specshow(
+        S_dB,
+        sr=22050,
+        x_axis=None,
+        y_axis=None,
+    )
+
+    plt.axis("off")
     plt.tight_layout()
-    plt.savefig(output_path, bbox_inches='tight', pad_inches=0)
+    plt.savefig(
+        output_path,
+        bbox_inches="tight",
+        pad_inches=0,
+    )
     plt.close()
 
 

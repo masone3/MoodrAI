@@ -1,55 +1,67 @@
-import sys
-import os
-os.environ["DISPLAY"] = ":0"
 import tkinter as tk
+
 import pytest
 
-# Locate project parent directory
-current = os.path.dirname(os.path.realpath(__file__))
-parent = os.path.dirname(current)
-sys.path.append(parent)
-
-from gui import MusicMoodGUI
+from codebase import MusicMoodGUI
 
 
-def test_gui_model_selection(monkeypatch):
-    root = tk.Tk()
+@pytest.fixture
+def gui_root():
+    """Create a hidden Tk window, or skip when no display is available."""
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        pytest.skip(f"Tk display is unavailable: {exc}")
+
     root.withdraw()
-    app = MusicMoodGUI(root)
 
-    app.model_type_var.set("cnn")
-
-    # Mock apply_model_selection so it sets valence_model
-    monkeypatch.setattr(
-        MusicMoodGUI,
-        "apply_model_selection",
-        lambda self: setattr(self, "valence_model", object())
-    )
-
-    app.apply_model_selection()
-    assert hasattr(app, "valence_model")
+    yield root
 
     root.destroy()
 
-def test_gui_predict_without_file(monkeypatch):
-    root = tk.Tk(screenName="dummy")
-    root.withdraw()
-    app = MusicMoodGUI(root)
 
-    # Ensure no filepath exists
+def test_gui_model_selection(gui_root, monkeypatch):
+    """Verify that changing the model selection invokes the handler."""
+    app = MusicMoodGUI(gui_root)
+
+    calls = []
+
+    def fake_apply_model_selection(*args):
+        calls.append(app.model_type_var.get())
+        app.valence_model = object()
+
+    monkeypatch.setattr(
+        app,
+        "apply_model_selection",
+        fake_apply_model_selection,
+    )
+
+    app.model_type_var.set("cnn")
+    app.apply_model_selection()
+
+    assert calls == ["cnn"]
+    assert hasattr(app, "valence_model")
+
+
+def test_gui_predict_without_file(gui_root, monkeypatch):
+    """Predicting without selecting a file should show a warning."""
+    app = MusicMoodGUI(gui_root)
+
+    app.filepath = None
     if hasattr(app, "filepath"):
-        delattr(app, "filepath")
+        del app.filepath
 
-    # Mock the warning dialog
-    called = {"warn": False}
-    def fake_warn(*args, **kwargs):
-        called["warn"] = True
+    warnings = []
 
-    monkeypatch.setattr("tkinter.messagebox.showwarning", fake_warn)
+    def fake_warning(*args, **kwargs):
+        warnings.append((args, kwargs))
+
+    monkeypatch.setattr(
+        "tkinter.messagebox.showwarning",
+        fake_warning,
+    )
 
     app.predict_mood()
 
-    assert called["warn"] is True, "Expected showwarning() to be called when no file is selected"
-
-    root.destroy()
-
+    assert len(warnings) == 1
+    assert "select" in warnings[0][0][1].lower()

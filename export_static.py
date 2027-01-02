@@ -1,7 +1,7 @@
 import argparse
 import os
-import sqlite3
 
+from codebase.catalogue import open_db
 from codebase.catalogue_page import render_page
 
 
@@ -10,13 +10,12 @@ def main():
     parser.add_argument("--out", default="docs/", help="Output directory")
     parser.add_argument("--db", required=True, help="Database path")
     parser.add_argument("--allowlist", type=int, action="append",
-                        help="Catalogue id to include (repeatable)")
+                        help="Track id to include (repeatable)")
     args = parser.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
 
-    conn = sqlite3.connect(args.db)
-    conn.row_factory = sqlite3.Row
+    conn = open_db(args.db)
     try:
         html_content = render_page(conn, allowlist=args.allowlist)
     finally:

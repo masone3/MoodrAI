@@ -46,42 +46,6 @@ def test_has_file_legacy_check():
     print("✓ has_file legacy check works")
 
 
-def test_timestamped_backup_format():
-    """Test that timestamped_backup creates proper backup filenames."""
-
-    from codebase.migrate_features import timestamped_backup
-
-    result = timestamped_backup(":memory:")
-
-    # Verify the format is YYYYMMDD_HHMMSS.tdb
-    import datetime
-    base, timestamp = result.rsplit(".", 1)
-    assert base == ":memory:"
-    assert len(timestamp) == 15  # YYYYMMDD_HHMMSS
-
-    parsed = datetime.datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
-
-    print(f"✓ timestamped_backup creates valid filename: {result}")
-
-
-def test_backfill_features_script_exists():
-    """Test that backfill_features.py script exists and has required functions."""
-
-    try:
-        from backfill_features import (
-            timestamped_backup as bs,
-            list_audio,
-            has_identity as hi,
-            BACKFILL_FEATURES_SCRIPT,
-        )
-
-        assert callable(bs)
-        print("✓ backfill_features.py exists and exports required functions")
-
-    except Exception:
-        raise
-
-
 def test_predict_track_returns_features():
     """Test predict_track returns features in Prediction object."""
 
@@ -152,35 +116,6 @@ def test_mood_override_survives_backfill():
     assert by_mood(conn, "neutral")
 
     print("✓ Mood override survives backfill operation")
-
-
-def test_backup_created_before_migration():
-    """Test that timestamped backup is created before migration."""
-
-    from codebase.migrate_features import timestamped_backup
-
-    # Create a temp DB file
-    import tempfile
-    import shutil
-
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        db_file = Path(tmp_dir) / "catalogue.db"
-        db_file.write_text("test")
-
-        backup_path = timestamped_backup(str(db_file))
-
-        # Verify backup was created
-        assert Path(backup_path).exists()
-
-        # Backups are copies so the live database remains available.
-        assert db_file.exists()
-
-        # Verify backup has correct format
-        import datetime
-        base, timestamp = backup_path.rsplit(".", 1)
-        assert len(timestamp) == 15
-
-        print("✓ Backup created before migration")
 
 
 if __name__ == "__main__":

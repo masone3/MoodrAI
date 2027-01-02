@@ -40,9 +40,7 @@ COLORS = {
 
 
 def song_rows(conn, allowlist=None):
-    conn.row_factory = sqlite3.Row
-
-    query = "SELECT * FROM catalogue"
+    query = "SELECT * FROM tracks"
     params = []
 
     if allowlist:
@@ -52,20 +50,15 @@ def song_rows(conn, allowlist=None):
     rows = []
 
     for row in conn.execute(query, params):
-        pinned = bool(row["mood"])
-        margin = row["margin"]
+        pinned = bool(row["mood_override"])
 
         rows.append({
             "title": row["title"] or Path(row["file"]).stem,
             "artist": row["artist"] or "",
-            "file": Path(row["file"]).name,   # don't leak local directories
-            "mood": row["mood"],
+            "file": Path(row["file"]).name,
+            "mood": row["mood_override"] or row["mood"],
             "pinned": pinned,
-            "borderline": (
-                not pinned
-                and margin is not None
-                and margin < BORDERLINE_MARGIN
-            ),
+            "borderline": (not pinned and row["margin"] < BORDERLINE_MARGIN),
             "match": row["match_status"],
             "url": row["spotify_url"] or "",
             "added": row["added_at"] or "",

@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import pickle
 
+from torchgen import model
+
 import codebase.train_correction  # Import for tests
 
 
@@ -98,7 +100,9 @@ def test_imports_are_correct():
     from sklearn.linear_model import Ridge
     from sklearn.metrics import accuracy_score, log_loss
 
-    assert isinstance(Ridge(), type(None))
+    model = Ridge()
+    assert hasattr(model, "fit")
+    assert hasattr(model, "predict")
     print("✓ All required imports are correct")
 
 

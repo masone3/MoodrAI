@@ -1,0 +1,16 @@
+{
+  "artifact": "/Users/eastonmason/Projects/moodrai/codebase/models/user_correction.pkl",
+  "format": "moodrai.user_correction",
+  "n_songs": 73,
+  "n_artists": 54,
+  "skipped": 0,
+  "cross_validation": {
+    "folds": 5,
+    "valence": {
+      "mae": 0.3444067147065422
+    },
+    "arousal": {
+      "mae": 0.25321735975055243
+    }
+  }
+}

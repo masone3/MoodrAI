@@ -8,6 +8,7 @@ import pickle
 import warnings
 from pathlib import Path
 
+from fsspec import json
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
@@ -25,7 +26,7 @@ warnings.filterwarnings("ignore")
 
 ANNOTATIONS = "data/DEAM/processed_annotations.csv"
 FEATURES = "data/DEAM/features.csv"
-MODELS_DIR = Path("models")
+MODELS_DIR = Path(__file__).resolve().parent / "models"
 
 REGRESSORS = {
     "ridge": lambda: Ridge(alpha=10.0),
@@ -64,6 +65,11 @@ def make_pipeline(name: str) -> Pipeline:
 def main():
     MODELS_DIR.mkdir(exist_ok=True)
     df, feature_cols = load_data(with_harmony=True)
+    import json
+
+    with (MODELS_DIR / "feature_columns.json").open("w", encoding="utf-8") as f:
+        json.dump(feature_cols, f, indent=2)
+        
     X = df[feature_cols]
     print(f"Training on {len(df)} songs, {len(feature_cols)} features\n")
 

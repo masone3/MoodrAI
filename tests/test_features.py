@@ -1,63 +1,30 @@
-import sys
-import os
-import tempfile
+import shutil
+
 import numpy as np
 import pytest
-from pathlib import Path
 
-# Add project root to sys.path
-current = os.path.dirname(os.path.realpath(__file__))
-parent = os.path.dirname(current)
-sys.path.append(parent)
-
-from codebase.features import extract_features
-from codebase.features_extra import extract_audio_stats
+from codebase.features import extract_features, extract_audio_stats
 
 
 def test_extract_features_valid_file(sample_audio):
-    """Test that features extraction works for valid audio files."""
-    feats = extract_features(sample_audio)
-    assert isinstance(feats, dict)
-    assert "centroid" in feats
+    """Feature extraction returns named features for valid audio."""
+    features = extract_features(sample_audio)
+
+    assert isinstance(features, dict)
+    assert "centroid" in features
+    assert "bandwidth" in features
+    assert any(key.startswith("mfcc_") for key in features)
+
+    assert all(np.isfinite(value) for value in features.values())
 
 
-def test_list_formats_accepts_flac_soundfile():
-    """Test that list_audio accepts .flac format using soundfile's native support."""
-    from codebase.ingest import list_audio
+def test_extract_audio_stats_returns_four_values(sample_audio):
+    """Global audio statistics return four finite values."""
+    stats = extract_audio_stats(sample_audio)
 
-    # Verify the file extension check works correctly (list_audio uses AUDIO_DEFAULT = {".flac", ".mp3", ".wav"})
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        f = Path(tmp_dir) / "song.flac"
-        f.write_bytes(b"fake flac data")
-
-        files = list_audio(tmp_dir)
-
-        # Check using path name, not suffix of string
-        assert any(f.name.endswith(".flac") for f in files)
-
-
-def test_list_formats_requires_ffmpeg_for_m4a():
-    """Test that .m4a is only accepted when ffmpeg is available."""
-    import shutil
-
-    has_ffmpeg = shutil.which("ffmpeg") is not None
-
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        f = Path(tmp_dir) / "song.m4a"
-        f.write_bytes(b"fake m4a data")
-
-        from codebase.ingest import list_audio
-
-        files = list_audio(tmp_dir)
-
-        # M4A should only be included if ffmpeg is available
-        assert any(f.name.endswith(".m4a") for f in files) == has_ffmpeg
-
-
-def test_extract_audio_stats_returns_array(sample_audio):
-    arr = extract_audio_stats(sample_audio)
-    assert isinstance(arr, np.ndarray)
-    assert arr.shape == (4,)  # expected 4 stats
+    assert isinstance(stats, np.ndarray)
+    assert stats.shape == (4,)
+    assert np.isfinite(stats).all()
 
 
 def test_extract_features_handles_missing_file():
@@ -66,20 +33,60 @@ def test_extract_features_handles_missing_file():
 
 
 def test_extract_features_short_clip(short_sine_wave_file):
-    feats = extract_features(short_sine_wave_file)
-    assert isinstance(feats, dict)
-    assert len(feats) > 0
+    features = extract_features(short_sine_wave_file)
+
+    assert isinstance(features, dict)
+    assert len(features) > 0
+    assert all(np.isfinite(value) for value in features.values())
 
 
-def test_extract_audio_stats_empty_audio(empty_audio_file):
-    arr = extract_audio_stats(empty_audio_file)
-    assert isinstance(arr, np.ndarray)
-    assert np.isfinite(arr).all()
+def test_extract_features_empty_audio(empty_audio_file):
+    """Silent audio should produce finite feature values."""
+    features = extract_features(empty_audio_file)
 
-def test_extract_audio_stats_not_all_zeros():
+    assert isinstance(features, dict)
+    assert features
+    assert all(np.isfinite(value) for value in features.values())
+
+
+def test_extract_features_non_silent_audio(tmp_path):
+    """A sine wave should produce valid, non-empty features."""
+    import soundfile as sf
+
     sr = 22050
     t = np.linspace(0, 3, 3 * sr, endpoint=False)
-    y = 0.5 * np.sin(2 * np.pi * 440 * t).astype(np.float32)  # 3 s of a 440 Hz tone
-    stats = extract_audio_stats(y, sr=sr)
-    assert stats.shape == (4,)
-    assert np.any(stats != 0)
+    audio = 0.5 * np.sin(2 * np.pi * 440 * t).astype(np.float32)
+
+    path = tmp_path / "sine.wav"
+    sf.write(path, audio, sr)
+
+    features = extract_features(str(path))
+
+    assert isinstance(features, dict)
+    assert any(abs(value) > 0 for value in features.values())
+
+
+def test_list_formats_accepts_flac_soundfile(tmp_path):
+    """The ingest scanner should recognize FLAC files."""
+    from codebase.ingest import list_audio
+
+    path = tmp_path / "song.flac"
+    path.write_bytes(b"placeholder")
+
+    files = list_audio(str(tmp_path))
+
+    assert any(str(file).endswith(".flac") for file in files)
+
+
+def test_list_formats_requires_ffmpeg_for_m4a(tmp_path):
+    """M4A support should follow the project's ffmpeg policy."""
+    from codebase.ingest import list_audio
+
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+
+    path = tmp_path / "song.m4a"
+    path.write_bytes(b"placeholder")
+
+    files = list_audio(str(tmp_path))
+
+    assert any(str(file).endswith(".m4a") for file in files) == has_ffmpeg

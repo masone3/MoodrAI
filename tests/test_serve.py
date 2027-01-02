@@ -1,139 +1,206 @@
-"""Test serve.py API endpoints."""
+import http.client
 import json
+import threading
 
 import pytest
 
-from codebase.serve import app
+from codebase.serve import make_server
 
 
-def client():
-    """Create a test client for the Flask app."""
-    return app.test_client()
+class FakeSpotify:
+    def my_playlists(self):
+        return [
+            {
+                "id": "playlist123",
+                "name": "Test Playlist",
+                "tracks": {"total": 5},
+            }
+        ]
 
 
-AUTH_HEADERS = {"Host": "127.0.0.1:8080", "X-API-Token": "test-token"}
+@pytest.fixture
+def server(tmp_path):
+    db_path = tmp_path / "test_catalogue.db"
+
+    app = make_server(
+        db_path=str(db_path),
+        spotify_factory=FakeSpotify,
+        port=0,
+    )
+
+    thread = threading.Thread(target=app.serve_forever, daemon=True)
+    thread.start()
+
+    yield app
+
+    app.shutdown()
+    thread.join(timeout=5)
+    app.server_close()
 
 
-def test_api_have_endpoint_exists():
-    """Test /api/have endpoint exists and is callable."""
+def request(server, method, path, body=None, token=True, host="127.0.0.1"):
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_address[1],
+        timeout=5,
+    )
 
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        # The endpoint should be accessible (even if DB doesn't exist yet)
-        response = client().get('/api/have?file=test.mp3&size=1234', headers=AUTH_HEADERS)
+    headers = {"Host": host}
 
-        # Either 200 OK or 500 if code exists but DB empty - not 404
-        assert response.status_code in [200, 500]
+    if token:
+        headers["X-Moodr-Token"] = server.token
 
+    payload = None
 
-def test_api_pin_get_endpoint_exists():
-    """Test /api/pin GET endpoint for listing pinned moods."""
+    if body is not None:
+        payload = json.dumps(body)
+        headers["Content-Type"] = "application/json"
 
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        response = client().get('/api/pin', headers=AUTH_HEADERS)
+    connection.request(method, path, body=payload, headers=headers)
+    response = connection.getresponse()
 
-        assert response.status_code in [200, 401]
+    data = response.read()
+    status = response.status
+    connection.close()
 
-
-def test_api_pin_put_endpoint_exists():
-    """Test /api/pin PUT endpoint for setting mood override."""
-
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        response = client().put('/api/pin', headers=AUTH_HEADERS)
-
-        assert response.status_code in [200, 400, 401]
-
-
-def test_api_token_required():
-    """Test that API requires token."""
-
-    response = client().get('/api/have?file=test.mp3&size=1')
-    assert response.status_code == 401
-
-    response = client().get('/api/pin')
-    assert response.status_code in [401, 403]
+    return status, data
 
 
-def test_api_host_header_check():
-    """Test that non-localhost hosts are rejected."""
+def test_api_playlists_endpoint(server):
+    status, data = request(server, "GET", "/api/playlists")
 
-    with app.test_request_context('/', headers={'Host': 'evil.com', 'X-API-Token': 'test-token'}):
-        response = client().get('/api/have?file=test.mp3&size=1234', headers={"Host": "evil.com", "X-API-Token": "test-token"})
-
-        assert response.status_code == 403
-
-
-def test_api_filename_validation():
-    """Test that filenames are validated before API calls."""
-
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        # Invalid filename (uppercase letters not allowed)
-        response = client().get('/api/have?file=TestMP3&size=1', headers=AUTH_HEADERS)
-        assert response.status_code == 400
+    assert status == 200
+    playlists = json.loads(data)
+    assert playlists[0]["id"] == "playlist123"
+    assert playlists[0]["name"] == "Test Playlist"
 
 
-def test_api_search_endpoint_exists():
-    """Test /api/search endpoint exists."""
+def test_api_have_endpoint(server):
+    status, data = request(
+        server,
+        "POST",
+        "/api/have",
+        {"names": []},
+    )
 
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        response = client().get('/api/search?q=test', headers=AUTH_HEADERS)
-
-        assert response.status_code in [200, 404]
-
-
-def test_api_moods_endpoint_exists():
-    """Test /api/moods endpoint exists."""
-
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        response = client().get('/api/moods', headers=AUTH_HEADERS)
-
-        assert response.status_code == 200
+    assert status == 200
+    assert json.loads(data) == {"have": []}
 
 
-def test_api_track_endpoint_exists():
-    """Test /api/track endpoint exists."""
+def test_api_pin_requires_valid_song(server):
+    status, data = request(
+        server,
+        "POST",
+        "/api/pin",
+        {"file": "missing.mp3", "mood": "euphoric"},
+    )
 
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        response = client().get('/api/track?file=test.mp3&size=1234', headers=AUTH_HEADERS)
-
-        assert response.status_code in [200, 404]
-
-
-def test_api_missing_token():
-    """Test API without token returns 401."""
-
-    response = client().get('/api/have?file=a.mp3&size=1')
-    assert response.status_code == 401
+    assert status == 400
+    assert "error" in json.loads(data)
 
 
-def test_api_missing_host_header():
-    """Test API without host header returns 403."""
+def test_api_classify_rejects_invalid_playlist_id(server):
+    status, data = request(
+        server,
+        "POST",
+        "/api/classify",
+        {"playlist_id": "../invalid"},
+    )
 
-    with app.test_request_context('/', headers={'X-API-Token': 'test-token'}):
-        response = client().get('/api/have?file=a.mp3&size=1', headers={"Host": "", "X-API-Token": "test-token"})
-        assert response.status_code in [403, 500]
-
-
-def test_api_escaping_angle_brackets():
-    """Test that </ is escaped for security."""
-
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        response = client().get('/api/track?file=test.mp3&size=1', headers=AUTH_HEADERS)
-
-        if response.status_code == 200:
-            data = json.loads(response.data)
-            # The </ should be escaped to <\/
-            assert not any(v.endswith("</") for v in [data.get("mood"),
-                                                        data.get("artist"),
-                                                        data.get("title")]), \
-                "Angle brackets should be escaped"
+    assert status == 400
+    assert "error" in json.loads(data)
 
 
-def test_api_security_measures():
-    """Test API security measures."""
+def test_api_missing_token_is_rejected(server):
+    status, _ = request(
+        server,
+        "POST",
+        "/api/have",
+        {"names": []},
+        token=False,
+    )
 
-    with app.test_request_context('/', headers={'Host': '127.0.0.1:8080', 'X-API-Token': 'test-token'}):
-        # Test all endpoints require proper authentication
+    assert status == 403
 
-        # /api/have without token - should return 401
-        response = client().get('/api/have?file=a.mp3&size=1', headers={"Host": "127.0.0.1:8080"})
-        assert response.status_code == 401
+
+def test_api_wrong_token_is_rejected(server):
+    connection = http.client.HTTPConnection(
+        "127.0.0.1",
+        server.server_address[1],
+        timeout=5,
+    )
+    connection.request(
+        "POST",
+        "/api/have",
+        body=json.dumps({"names": []}),
+        headers={
+            "Host": "127.0.0.1",
+            "X-Moodr-Token": "incorrect-token",
+            "Content-Type": "application/json",
+        },
+    )
+
+    response = connection.getresponse()
+    response.read()
+    connection.close()
+
+    assert response.status == 403
+
+
+def test_api_rejects_non_local_host(server):
+    status, _ = request(
+        server,
+        "POST",
+        "/api/have",
+        {"names": []},
+        host="evil.example",
+    )
+
+    assert status == 403
+
+
+def test_api_unknown_endpoint_returns_404(server):
+    status, _ = request(server, "GET", "/api/does-not-exist")
+
+    assert status == 404
+
+
+def test_api_pin_get_is_not_implemented(server):
+    status, _ = request(server, "GET", "/api/pin")
+
+    assert status == 404
+
+
+def test_api_moods_get_is_not_implemented(server):
+    status, _ = request(server, "GET", "/api/moods")
+
+    assert status == 404
+
+
+def test_api_search_get_is_not_implemented(server):
+    status, _ = request(server, "GET", "/api/search?q=test")
+
+    assert status == 404
+
+
+def test_api_upload_rejects_invalid_filename(server):
+    status, data = request(
+        server,
+        "POST",
+        "/api/upload?name=../bad.mp3",
+    )
+
+    assert status == 400
+    assert "error" in json.loads(data)
+
+
+def test_api_have_rejects_invalid_body(server):
+    status, data = request(
+        server,
+        "POST",
+        "/api/have",
+        {"names": "not-a-list"},
+    )
+
+    assert status == 400
+    assert "error" in json.loads(data)

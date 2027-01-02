@@ -1,51 +1,47 @@
 """Tests for export_static.py"""
 
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
+from codebase.catalogue import open_db
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-SCHEMA = """
-    CREATE TABLE catalogue (
-        id INTEGER PRIMARY KEY,
-        title TEXT,
-        artist TEXT,
-        file TEXT,
-        mood TEXT,
-        margin REAL,
-        match_status TEXT,
-        spotify_url TEXT,
-        added_at TEXT
-    )
-"""
 
-# (title, artist, file, mood, margin, match_status, spotify_url, added_at)
-ROW_COLUMNS = (
-    "title, artist, file, mood, margin, match_status, spotify_url, added_at"
-)
-
-
-def make_db(path, rows):
-    conn = sqlite3.connect(path)
-    conn.execute(SCHEMA)
-    conn.executemany(
-        f"INSERT INTO catalogue ({ROW_COLUMNS}) VALUES (?,?,?,?,?,?,?,?)",
-        rows,
-    )
+def make_db(path, tracks):
+    """Build a catalogue with the real schema and insert the given tracks."""
+    conn = open_db(path)
+    for t in tracks:
+        row = {
+            "title": None, "artist": None, "spotify_url": None,
+            "match_status": None, "mood_override": None,
+            "valence": 0.5, "arousal": 0.5, "mood": "mellow",
+            "margin": 0.5, "model_type": "reg",
+            "added_at": "2026-01-01T00:00:00", "file_size": 1000,
+        }
+        row.update(t)
+        cols = ", ".join(row)
+        marks = ", ".join("?" * len(row))
+        conn.execute(f"INSERT INTO tracks ({cols}) VALUES ({marks})",
+                     list(row.values()))
     conn.commit()
     conn.close()
 
 
-def run_export(*args, check=True):
-    return subprocess.run(
+def run_export(*args):
+    result = subprocess.run(
         [sys.executable, str(REPO_ROOT / "export_static.py"), *args],
         cwd=REPO_ROOT,
-        check=check,
         capture_output=True,
         text=True,
     )
+    assert result.returncode == 0, (
+        f"export_static.py failed (exit {result.returncode})\n"
+        f"--- stdout ---\n{result.stdout}\n"
+        f"--- stderr ---\n{result.stderr}"
+    )
+    return result
 
 
 def read_html(output_dir):
@@ -54,21 +50,16 @@ def read_html(output_dir):
 
 def test_export_static(tmp_path):
     """Basic export works and does not leak local file paths."""
-    output_dir = tmp_path / "docs"
-    db_path = tmp_path / "test.db"
-
-    make_db(db_path, [
-        ("Test Song 1", "A", "/path/to/file1.mp3", "happy", 0.5,
-         "matched", "", "2026-01-01"),
-        ("Test Song 2", "B", "/path/to/file2.mp3", "calm", 0.5,
-         "matched", "", "2026-01-02"),
-        ("Private Song", "C", "/private/path.mp3", "angry", 0.5,
-         "matched", "", "2026-01-03"),
+    out, db = tmp_path / "docs", tmp_path / "test.db"
+    make_db(db, [
+        {"file": "/path/to/file1.mp3", "title": "Test Song 1", "artist": "A"},
+        {"file": "/path/to/file2.mp3", "title": "Test Song 2", "artist": "B"},
+        {"file": "/private/path.mp3", "title": "Private Song", "artist": "C"},
     ])
 
-    run_export("--out", str(output_dir), "--db", str(db_path))
+    run_export("--out", str(out), "--db", str(db))
 
-    html = read_html(output_dir)
+    html = read_html(out)
     assert "Test Song 1" in html
     assert "Test Song 2" in html
     assert "/path/to/" not in html
@@ -77,37 +68,39 @@ def test_export_static(tmp_path):
 
 def test_allowlist_behavior(tmp_path):
     """Only allowlisted ids appear in the export."""
-    output_dir = tmp_path / "docs"
-    db_path = tmp_path / "test.db"
-
-    make_db(db_path, [
-        ("Allowlisted Song", "A", "/path/to/file1.mp3", "happy", 0.5,
-         "matched", "", "2026-01-01"),
-        ("Blocked Song", "B", "/path/to/file2.mp3", "calm", 0.5,
-         "matched", "", "2026-01-02"),
+    out, db = tmp_path / "docs", tmp_path / "test.db"
+    make_db(db, [
+        {"file": "/path/to/file1.mp3", "title": "Allowlisted Song"},
+        {"file": "/path/to/file2.mp3", "title": "Blocked Song"},
     ])
 
-    run_export(
-        "--out", str(output_dir),
-        "--db", str(db_path),
-        "--allowlist", "1",
-    )
+    run_export("--out", str(out), "--db", str(db), "--allowlist", "1")
 
-    html = read_html(output_dir)
+    html = read_html(out)
     assert "Allowlisted Song" in html
     assert "Blocked Song" not in html
 
 
-def test_export_handles_null_fields(tmp_path):
-    """Unpinned songs with missing margin/mood/added_at must not crash."""
-    output_dir = tmp_path / "docs"
-    db_path = tmp_path / "test.db"
+def test_export_handles_missing_optional_fields(tmp_path):
+    """Songs with no title, artist, or Spotify data must not crash."""
+    out, db = tmp_path / "docs", tmp_path / "test.db"
+    make_db(db, [{"file": "/path/to/untitled.mp3"}])
 
-    make_db(db_path, [
-        ("No Margin", None, "/path/to/x.mp3", None, None,
-         None, None, None),
-    ])
+    run_export("--out", str(out), "--db", str(db))
 
-    run_export("--out", str(output_dir), "--db", str(db_path))
+    assert "untitled" in read_html(out)   # falls back to the file stem
 
-    assert "No Margin" in read_html(output_dir)
+
+def test_pinned_mood_is_exported(tmp_path):
+    """A pinned mood overrides the model's and is flagged as corrected."""
+    out, db = tmp_path / "docs", tmp_path / "test.db"
+    make_db(db, [{
+        "file": "/path/to/pinned.mp3", "title": "Pinned Song",
+        "mood": "mellow", "mood_override": "euphoric",
+    }])
+
+    run_export("--out", str(out), "--db", str(db))
+
+    html = read_html(out)
+    assert '"mood": "euphoric"' in html
+    assert '"pinned": true' in html

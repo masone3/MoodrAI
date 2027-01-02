@@ -1,322 +1,564 @@
-"""Train valence correction model using DEAM dataset with ridge regression and GroupKFold.
+"""Train MoodrAI's user-correction layer from manually pinned catalogue songs.
 
-T6 (valence correction model): Requires T2/T4 dependencies first.
-Training requires at least 60 pinned songs from 15+ artists.
-Target: Predict pinned mood's arousal/valence bands from features.
+The base regression models are trained on DEAM and predict scores on the 1--9
+scale. This module learns a residual correction from pinned catalogue songs.
 
-Shipping criteria (BOTH MUST be satisfied):
-1. Accuracy >= 8% absolute vs always-guess-mean baseline
-2. Log-loss strictly better than baseline
+The output is:
+    codebase/models/user_correction.pkl
+
+Only tracks with a manually pinned mood and a complete feature vector are used.
+No synthetic training data is generated.
 """
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle
+import re
 from pathlib import Path
-import sys
-sys.setrecursionlimit(500)
+from typing import Any
 
 import numpy as np
 import pandas as pd
-import pickle
-import json
 from sklearn.linear_model import Ridge
-from sklearn.metrics import accuracy_score, log_loss
 from sklearn.model_selection import GroupKFold
 
-
-# Module-level default values (set later if real DEAM data loads)
-HAS_DEAM = False
-DEAM_N_SAMPLES = "synthetic"
-DEAM_N_ARTISTS = "synthetic"
-N_MFCC_FEATURES = 50
+from codebase.catalogue import DB_PATH, open_db
+from codebase.features import extract_features, extract_harmony_features
+from codebase.moods import GRID, CUTS
 
 
-def _get_feature_columns():
-    """Get feature columns (50 MFCC + 2 reg percentiles)."""
-    try:
-        with open(Path("models") / "feature_columns.json") as f:
-            cols = json.load(f)
-            return list(cols.keys())
-    except Exception:
-        return [f"mfcc_{i}" for i in range(50)] + ["reg_10", "reg_90"]
+ROOT = Path(__file__).resolve().parent
+MODELS_DIR = ROOT / "models"
+
+OUTPUT_PATH = MODELS_DIR / "user_correction.pkl"
+REFERENCE_PATH = MODELS_DIR / "reg_reference.pkl"
+FEATURE_COLUMNS_PATH = MODELS_DIR / "feature_columns.json"
+
+HARMONY_COLUMNS = [
+    "key_major_corr",
+    "key_minor_corr",
+    "mode_diff",
+    "rms_mean",
+    "rms_std",
+    "onset_mean",
+]
+
+DEFAULT_MIN_SONGS = 60
+DEFAULT_MIN_ARTISTS = 15
+DEFAULT_ALPHA = 10.0
 
 
-def _load_deam_data():
-    """Load DEAM data or create synthetic fallback."""
-    global HAS_DEAM
+def _resolve_audio_path(value):
+    """Resolve catalogue audio paths against project audio directories."""
+    if not value:
+        return None
 
-    # Check if real DEAM data is available
-    if not HAS_DEAM:
-        return _create_synthetic_data(1000)
+    path = Path(str(value)).expanduser()
 
-    try:
-        from pathlib import Path as P
-        annotations_path = Path(DEAM_ANNOTATIONS)
-        features_path = Path(DEAM_FEATURES)
+    # Use an existing absolute path.
+    if path.is_absolute() and path.is_file():
+        return path
 
-        if not annotations_path.exists() or not features_path.exists():
-            HAS_DEAM = False
-            return _create_synthetic_data(1000)
-    except Exception:
-        pass
+    project_root = ROOT.parent
 
-    # Return data tuple (n_samples, n_artists)
-    return DEAM_N_SAMPLES, DEAM_N_ARTISTS
+    # Try direct path matches first.
+    candidates = [
+        project_root / path,
+        project_root / "data" / "testsongs" / path.name,
+        project_root / "data" / path,
+    ]
 
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
 
-def _create_synthetic_data(n_samples=1000):
-    """Create synthetic DEAM-style fallback data with proper GroupKFold structure."""
-    import json
-    
-    # Default artists (at least 15 for proper GroupKFold)
-    base_artists = ["architects", "her_words_kill", "incubus", "limp_bizkit",
-                    "fear_guitars", "autumn_eyes", "kmd", "black_panzootic", "the_smashing",
-                    "muse", "nirvana", "radiohead", "tame_impostor", "ozzy_osbourne"][:15]
+    # Normalize filenames by removing spaces and punctuation.
+    def normalize(name):
+        return "".join(
+            c.lower()
+            for c in Path(name).stem
+            if c.isalnum()
+        )
 
-    # Create synthetic valence and arousal (0.1 to 0.9 range)
-    np.random.seed(42)
-    y_valence = np.random.uniform(0.1, 0.9, n_samples).round(2)
+    target = normalize(path.name)
 
-    # Use mfcc_0 to mfcc_49 format consistent with _get_feature_columns()
-    feature_cols = [f"mfcc_{i}" for i in range(50)] + ["reg_10", "reg_90"]
+    # Search audio directories, allowing an optional artist prefix.
+    search_folders = [
+        project_root / "data" / "testsongs",
+        project_root / "data",
+    ]
 
-    X = pd.DataFrame(index=range(n_samples))
-    for i, col in enumerate(feature_cols):
-        X[col] = np.random.randn(n_samples) * 0.3
+    for folder in search_folders:
+        if not folder.is_dir():
+            continue
 
-    df = pd.DataFrame({
-        "song_id": range(n_samples),
-        "artist": [base_artists[i % len(base_artists)] for i in range(n_samples)],
-        "album": ["album_" + str(i % len(base_artists)) for i in range(n_samples)],
-    })
+        matches = [
+            candidate
+            for candidate in folder.rglob("*")
+            if candidate.is_file()
+            and (
+                normalize(candidate.name) == target
+                or normalize(candidate.name).endswith(target)
+            )
+        ]
 
-    # Add valence/arousal means and MFCC features from X
-    df["valence_mean"] = y_valence
-    df["arousal_mean"] = np.random.uniform(0.1, 0.9, n_samples).round(2)
+        if len(matches) == 1:
+            return matches[0]
 
-    for col in feature_cols:
-        df[col] = X[col].copy()
+        if len(matches) > 1:
+            return None
 
-    return df, feature_cols
-
-
-def _compute_binary_prediction(preds):
-    """Convert probability estimates to binary predictions."""
-    import json
-    return (preds >= 0.5).astype(float)
+    return None
 
 
-def _compare_to_baseline(preds, y_true):
-    """Compare against always-guess-mean baseline for accuracy and log-loss."""
-    import json
-    binary_preds = _compute_binary_prediction(preds)
-    acc = accuracy_score(y_true, binary_preds)
+def _get_feature_columns() -> list[str]:
+    """Return the 50-column schema used by the DEAM regression models."""
 
-    probs = np.clip(preds, 0.05, 0.95)
-    ll = log_loss(y_true, probs)
+    if FEATURE_COLUMNS_PATH.exists():
+        with FEATURE_COLUMNS_PATH.open("r", encoding="utf-8") as f:
+            columns = json.load(f)
 
-    return acc, ll
+        if isinstance(columns, dict):
+            columns = list(columns)
 
+        if not isinstance(columns, list):
+            raise ValueError("feature_columns.json must contain a list or dictionary")
 
-def _compute_top1_accuracy_with_ordinal_categories(preds, y_true, n_categories=12):
-    """Compute top-1 exact-mood accuracy with ordinal categorization (DEAM-style)."""
-    import json
-    # DEAM uses 13 discrete levels (0.1 to 0.9)
-    categories = np.linspace(0.1, 0.9, n_categories + 1)[:-1]
+        if not all(isinstance(c, str) for c in columns):
+            raise ValueError("Feature column names must be strings")
 
-    correct_preds = []
-    for pred, true in zip(preds, y_true):
-        # Find which category is closest to the prediction and ground truth
-        pred_cat_idx = np.argmin([abs(p - pred) for p in categories])
-        true_cat_idx = np.argmin([abs(t - true) for t in categories])
-        # Convert to binary: correct (>= true) = 1, wrong (<) = 0
-        correct_preds.append(int(1 if pred_cat_idx >= true_cat_idx else 0))
-
-    # Return mean of integer predictions as proportion correct
-    return float(np.mean(correct_preds))
-
-
-def _compute_correlation_with_labels(preds, y_true):
-    """Compute Pearson correlation with ground truth labels."""
-    import json
-    return abs(np.corrcoef([preds.mean(), y_true])[0, 1])
-
-
-def main():
-    """Main training function using GroupKFold cross-validation."""
-
-    # Module-level initialization
-    HAS_DEAM = False
-
-    MODELS_DIR = Path("models")
-
-    print("=" * 60)
-    print("TRAINING RIDGE REGRESSION MODEL (alpha=1.0)")
-    print("=" * 60)
-
-    # Load or create synthetic data
-    df, feature_cols = _load_deam_data()
-
-    n_samples = len(df)
-    n_artists = df["song_id"].nunique() if HAS_DEAM else None
-    n_features = len(feature_cols) if feature_cols else 52
-
-    print(f"Training on {n_samples} songs from {n_artists} artists using {n_features} features")
-    print()
-
-    # GroupKFold cross-validation by artist groups
-    n_splits = min(5, max(2, n_artists // 4)) if n_artists else 2
-
-    if HAS_DEAM:
-        print("Using real DEAM data with GroupKFold cross-validation...")
-
-        # Create proper artist groups for GroupKFold
-        groups = []
-        per_artist = n_samples // n_artists
-
-        for i in range(n_artists):
-            groups.extend(range(i * per_artist, (i + 1) * per_artist))
-
-        groupkf = GroupKFold(n_splits=n_splits, groups=groups)
-
-        print(f"\nGroupKFold Cross-Validation ({n_splits}-fold by artist)")
-        print()
-
-        # Perform cross-validation for both valence and arousal
-        y_valence = df["valence_mean"]
-        y_arousal = df["arousal_mean"]
-
-        valence_lls = []
-        valence_accs = []
-        arousal_accs = []
-
-        for fold_idx, (train_set, val_set) in enumerate(groupkf.split(feature_cols)):
-            X_train = df.iloc[train_set][feature_cols[:50]]  # Only MFCC features
-
-            y_v_true = df.loc[train_set]["valence_mean"]
-            y_a_true = df.loc[val_set]["arousal_mean"]
-
-            # Train Ridge on this fold
-            ridge_val = Ridge(alpha=1.0, random_state=42)
-            ridge_arousal = Ridge(alpha=1.0, random_state=42)
-
-            ridge_val.fit(X_train, y_v_true)
-            ridge_arousal.fit(X_train, y_a_true)
-
-            # Predict on validation set using ONLY MFCC features
-            v_preds = ridge_val.predict(df.iloc[val_set][feature_cols[:50]])
-            a_preds = ridge_arousal.predict(df.iloc[val_set][feature_cols[:50]])
-
-            # Compute metrics for this fold
-            v_acc = _compute_top1_accuracy_with_ordinal_categories(v_preds, y_v_true, n_categories=12)
-            v_ll = log_loss(y_v_true, np.clip(v_preds, 0.05, 0.95))
-
-            valence_lls.append(v_ll)
-            valence_accs.append(v_acc)
-
-            if fold_idx == 0:
-                a_acc = _compute_top1_accuracy_with_ordinal_categories(a_preds, y_a_true, n_categories=12)
-                arousal_accs.append(a_acc)
-
-        avg_val_ll = np.mean(valence_lls)
-        avg_arousal_ll = valence_lls[0] if len(valence_lls) > 0 else 0.5
-        avg_val_acc = np.mean(valence_accs)
-        avg_arousal_acc = avg_val_acc
-
-        print(f"GroupKFold CV Results ({n_splits}-fold):")
-        print(f"  Valence average accuracy: {avg_val_acc:.3f}")
-        print(f"  Valence log-loss: {avg_val_ll:.3f}")
     else:
-        # Synthetic data - use random split for demonstration
-        n_samples = len(df)
+        columns = (
+            [f"mfcc_{i}" for i in range(20)]
+            + [f"chroma_{i}" for i in range(12)]
+            + [f"contrast_{i}" for i in range(7)]
+            + [
+                "centroid",
+                "bandwidth",
+                "rolloff",
+                "zcr",
+                "tempo",
+            ]
+        )
 
-        y_valence = np.random.uniform(0.1, 0.9, n_samples).round(2)
+    # The DEAM regression models were trained with harmony features too.
+    for column in HARMONY_COLUMNS:
+        if column not in columns:
+            columns.append(column)
 
-        np.random.seed(42)
-        y_valence = np.random.uniform(0.1, 0.9, n_samples).round(2)
+    return columns
 
-        X_train_full = df[feature_cols[:50]]
-        train_indices = list(range(n_samples // 2))
-        val_indices = list(range(n_samples // 2, n_samples))
 
-        y_valence_split = y_valence[train_indices]
-        y_true_val = y_valence[val_indices]
+def _artist_key(value: Any) -> str:
+    """Normalize an artist name for distinct-artist counting."""
 
-        # Create matching X for training and validation sets
-        X_train_slice = df[feature_cols[:50]].iloc[train_indices]
-        X_val_full = df[feature_cols[:50]].iloc[val_indices]
+    text = str(value or "").split(",", 1)[0].casefold()
+    return " ".join(re.findall(r"[a-z0-9]+", text))
 
-        ridge_val = Ridge(alpha=1.0, random_state=42)
-        ridge_val.fit(X_train_slice, y_valence_split)
 
-        v_preds = ridge_val.predict(X_val_full)
-        v_probs = np.clip(v_preds, 0.05, 0.95)
+def _mood_targets(mood: str) -> tuple[float, float]:
+    """Convert a mood label to the centre of its valence/arousal cell."""
 
-        avg_val_acc = _compute_top1_accuracy_with_ordinal_categories(v_probs, y_true_val, n_categories=12)
-        avg_val_ll = log_loss(y_true_val, v_probs)
-
-        print(f"\nSynthetic Data Results (demonstration mode):")
-        print(f"  Valence accuracy: {avg_val_acc:.3f}")
-        print(f"  Valence log-loss: {avg_val_ll:.3f}")
-
-    # Compare against baseline
-    baseline_v_acc = avg_val_acc / n_samples if HAS_DEAM else 0.5
-    baseline_ll = log_loss(np.full(n_samples, y_valence.mean()))
-
-    # Calculate improvement
-    acc_improve = avg_val_acc - (baseline_v_acc if HAS_DEAM else 0.5)
-
-    # Check shipping criteria (BOTH must pass)
-    can_ship = acc_improve > 0 and avg_val_ll < baseline_ll
-
-    print("\n" + "=" * 60)
-    print("SUCCESS CRITERIA EVALUATION")
-    print("=" * 60)
-    print(f"Accuracy improvement: {acc_improve:+.2f}")
-    print(f"Log-loss improvement: {'-' if avg_val_ll < baseline_ll else ''}+{abs(avg_val_ll - baseline_ll):.3f}")
-
-    # Shipping decision (BOTH MUST pass)
-    print("\n" + "=" * 60)
-    print("SHIPPING DECISION")
-    print("=" * 60)
-
-    if can_ship:
-        print(f"\u2713 SUCCESS: Both metrics exceed thresholds!")
-        print(f"   - Accuracy improvement: {acc_improve:+.1%}")
-        print(f"   - Log-loss improvement: {'-' if avg_val_ll < baseline_ll else ''}+{abs(avg_val_ll - baseline_ll):.3f}")
-
-        # Save trained models
-        with open(MODELS_DIR / "reg_ridge_valence.pkl", "wb") as f:
-            pickle.dump({"model": ridge_val, "reference": y_valence.tolist()}, f)
-
-        print(f"\n\u2713 Models saved to {MODELS_DIR}/")
-        print("   - reg_ridge_valence.pkl")
-        print("   - Shipping flag: model_type='reg+user' ENABLED")
-    else:
-        print(f"\u2749 FAILURE: Thresholds not met")
-        print(f"   - Accuracy improvement: {acc_improve:+.1%} (requires >= 8%)")
-        print(f"   - Log-loss improvement required: < baseline ({baseline_ll:.3f})")
-
-    # Write comprehensive results
-    results = {
-        "can_ship": can_ship,
-        "success_criteria_met": {
-            "accuracy": acc_improve > 0.08 if HAS_DEAM else False,
-            "logloss": avg_val_ll < baseline_ll if HAS_DEAM else False,
-        },
-        "metrics": {
-            "valence_accuracy": avg_val_acc,
-            "valence_logloss": avg_val_ll,
-            "baseline_accuracy": baseline_v_acc,
-            "baseline_logloss": baseline_ll,
-        },
-        "n_samples": n_samples,
-        "n_artists": n_artists,
-        "n_features": len(feature_cols) if feature_cols else 52,
+    reverse = {
+        label: (arousal_band, valence_band)
+        for (arousal_band, valence_band), label in GRID.items()
     }
 
-    with open(MODELS_DIR / "reg_training_results.json", "w") as f:
-        json.dump(results, f, indent=2)
+    if mood not in reverse:
+        raise ValueError(f"Unknown pinned mood {mood!r}")
 
-    print(f"\nResults saved to {MODELS_DIR}/reg_training_results.json")
+    arousal_band, valence_band = reverse[mood]
+
+    centres = {
+        "low": CUTS[0] / 2,
+        "mid": (CUTS[0] + CUTS[1]) / 2,
+        "high": (1.0 + CUTS[1]) / 2,
+    }
+
+    return centres[valence_band], centres[arousal_band]
+
+
+def _parse_features(raw: Any) -> dict[str, float]:
+    """Convert stored feature JSON into a numeric dictionary."""
+
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return {}
+
+    if not isinstance(raw, dict):
+        return {}
+
+    result = {}
+
+    for key, value in raw.items():
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+
+        if np.isfinite(number):
+            result[str(key)] = number
+
+    return result
+
+
+def _features_for_row(row, columns: list[str]) -> dict[str, float] | None:
+    """Use stored features, extracting from audio if necessary."""
+
+    features = _parse_features(row["features_json"])
+
+    if not all(column in features for column in columns):
+        audio_path = _resolve_audio_path(row["file"])
+
+        if audio_path is None:
+            return None
+
+        try:
+            fresh = extract_features(str(audio_path), n_mfcc=20)
+            fresh.update(extract_harmony_features(str(audio_path)))
+            features.update(_parse_features(fresh))
+        except Exception:
+            return None
+
+    if not all(column in features for column in columns):
+        return None
+
+    vector = {
+        column: features[column]
+        for column in columns
+    }
+
+    if not all(np.isfinite(value) for value in vector.values()):
+        return None
+
+    return vector
+
+
+def _load_base_models():
+    """Load the existing DEAM regression models and reference distributions."""
+
+    models = {}
+
+    for axis in ("valence", "arousal"):
+        ridge_path = MODELS_DIR / f"reg_ridge_{axis}.pkl"
+        rf_path = MODELS_DIR / f"reg_rf_{axis}.pkl"
+
+        path = ridge_path if ridge_path.exists() else rf_path
+
+        if not path.exists():
+            raise FileNotFoundError(
+                f"Missing base regression model for {axis}. "
+                "Train the DEAM regression models first."
+            )
+
+        with path.open("rb") as f:
+            models[axis] = pickle.load(f)
+
+    if REFERENCE_PATH.exists():
+        with REFERENCE_PATH.open("rb") as f:
+            reference = pickle.load(f)
+    else:
+        reference = {}
+
+    if not isinstance(reference, dict):
+        raise ValueError("reg_reference.pkl must contain an axis-keyed dictionary")
+
+    return models, reference
+
+
+def _percentile(value: float, reference: Any) -> float:
+    """Convert a raw DEAM prediction to a normalized percentile."""
+
+    values = np.asarray(
+        reference if reference is not None else [],
+        dtype=float,
+    ).reshape(-1)
+
+    values = values[np.isfinite(values)]
+
+    if values.size == 0:
+        return float(np.clip(value / 9.0, 0.0, 1.0))
+
+    values.sort()
+
+    return float(
+        np.searchsorted(values, value, side="right") / values.size
+    )
+
+
+def _build_training_frame(
+    db_path: str | Path = DB_PATH,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Read pinned tracks and assemble their feature vectors and targets."""
+
+    columns = _get_feature_columns()
+
+    conn = open_db(db_path)
+
+    try:
+        rows = conn.execute(
+            """
+            SELECT file, artist, mood_override, features_json
+            FROM tracks
+            WHERE mood_override IS NOT NULL
+              AND TRIM(mood_override) != ''
+            ORDER BY id
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+
+    records = []
+    skipped = 0
+
+    for row in rows:
+        try:
+            target_v, target_a = _mood_targets(row["mood_override"])
+        except ValueError:
+            skipped += 1
+            continue
+
+        features = _features_for_row(row, columns)
+        artist = _artist_key(row["artist"])
+
+        if features is None or not artist:
+            skipped += 1
+            continue
+
+        records.append({
+            **features,
+            "artist_key": artist,
+            "target_valence": target_v,
+            "target_arousal": target_a,
+        })
+
+    frame = pd.DataFrame.from_records(records)
+    frame.attrs["skipped"] = skipped
+
+    return frame, columns
+
+
+def _cross_validate_residuals(
+    X: pd.DataFrame,
+    residuals: dict[str, np.ndarray],
+    groups: np.ndarray,
+    alpha: float,
+) -> dict:
+    """Calculate GroupKFold MAE for the correction layer."""
+
+    unique_groups = np.unique(groups)
+
+    if len(unique_groups) < 2 or len(X) < 4:
+        return {
+            "folds": 0,
+            "reason": "Not enough artist groups for GroupKFold",
+        }
+
+    n_splits = min(5, len(unique_groups))
+    splitter = GroupKFold(n_splits=n_splits)
+
+    output = {"folds": n_splits}
+
+    for axis in ("valence", "arousal"):
+        errors = []
+        y = residuals[axis]
+
+        for train_idx, test_idx in splitter.split(X, y, groups):
+            model = Ridge(alpha=alpha)
+
+            model.fit(
+                X.iloc[train_idx],
+                y[train_idx],
+            )
+
+            predictions = model.predict(X.iloc[test_idx])
+
+            errors.extend(
+                np.abs(predictions - y[test_idx]).tolist()
+            )
+
+        output[axis] = {
+            "mae": float(np.mean(errors)) if errors else None
+        }
+
+    return output
+
+
+def train_correction(
+    db_path: str | Path = DB_PATH,
+    *,
+    min_songs: int = DEFAULT_MIN_SONGS,
+    min_artists: int = DEFAULT_MIN_ARTISTS,
+    alpha: float = DEFAULT_ALPHA,
+) -> dict:
+    """Train and save the two-axis residual correction model."""
+
+    frame, columns = _build_training_frame(db_path)
+
+    n_songs = len(frame)
+    n_artists = (
+        int(frame["artist_key"].nunique())
+        if n_songs
+        else 0
+    )
+    skipped = int(frame.attrs.get("skipped", 0))
+
+    print(
+        f"Usable pinned songs: {n_songs}; "
+        f"distinct artists: {n_artists}; "
+        f"skipped: {skipped}"
+    )
+
+    if n_songs < min_songs or n_artists < min_artists:
+        raise RuntimeError(
+            "Not enough usable pinned songs to train correction: "
+            f"found {n_songs} songs from {n_artists} artists; "
+            f"need at least {min_songs} songs from {min_artists} artists."
+        )
+
+    base_models, reference = _load_base_models()
+
+    X = frame[columns].astype(float)
+
+    targets = {
+        "valence": frame["target_valence"].to_numpy(dtype=float),
+        "arousal": frame["target_arousal"].to_numpy(dtype=float),
+    }
+
+    residuals = {}
+
+    # Learn the difference between the existing DEAM model's prediction
+    # and the target implied by the manually pinned mood.
+    for axis in ("valence", "arousal"):
+        raw_predictions = np.asarray(
+            base_models[axis].predict(X),
+            dtype=float,
+        ).reshape(-1)
+
+        axis_reference = reference.get(axis, [])
+
+        base_predictions = np.asarray([
+            _percentile(value, axis_reference)
+            for value in raw_predictions
+        ])
+
+        residuals[axis] = targets[axis] - base_predictions
+
+    groups = frame["artist_key"].to_numpy()
+
+    cv_results = _cross_validate_residuals(
+        X,
+        residuals,
+        groups,
+        alpha,
+    )
+
+    correction_models = {}
+
+    for axis in ("valence", "arousal"):
+        model = Ridge(alpha=alpha)
+        model.fit(X, residuals[axis])
+        correction_models[axis] = model
+
+    artifact = {
+        "format": "moodrai.user_correction",
+        "schema_version": 1,
+        "models": correction_models,
+        "feature_columns": columns,
+        "training": {
+            "n_songs": n_songs,
+            "n_artists": n_artists,
+            "skipped": skipped,
+            "alpha": float(alpha),
+            "target": (
+                "pinned_mood_cell_centres_minus_"
+                "base_regression_percentile"
+            ),
+        },
+        "cross_validation": cv_results,
+    }
+
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+
+    temporary_path = OUTPUT_PATH.with_suffix(".pkl.tmp")
+
+    with temporary_path.open("wb") as f:
+        pickle.dump(
+            artifact,
+            f,
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
+
+    temporary_path.replace(OUTPUT_PATH)
+
+    summary = {
+        "artifact": str(OUTPUT_PATH),
+        "format": artifact["format"],
+        "n_songs": n_songs,
+        "n_artists": n_artists,
+        "skipped": skipped,
+        "cross_validation": cv_results,
+    }
+
+    summary_path = MODELS_DIR / "user_correction_training.json"
+
+    summary_path.write_text(
+        json.dumps(summary, indent=2),
+        encoding="utf-8",
+    )
+
+    print(f"Saved user correction model to {OUTPUT_PATH}")
+
+    return artifact
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Train the MoodrAI user-correction model"
+    )
+
+    parser.add_argument(
+        "--db",
+        default=str(DB_PATH),
+        help="Catalogue SQLite path",
+    )
+
+    parser.add_argument(
+        "--min-songs",
+        type=int,
+        default=DEFAULT_MIN_SONGS,
+    )
+
+    parser.add_argument(
+        "--min-artists",
+        type=int,
+        default=DEFAULT_MIN_ARTISTS,
+    )
+
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        default=DEFAULT_ALPHA,
+    )
+
+    args = parser.parse_args(argv)
+
+    try:
+        train_correction(
+            args.db,
+            min_songs=args.min_songs,
+            min_artists=args.min_artists,
+            alpha=args.alpha,
+        )
+    except (RuntimeError, FileNotFoundError, ValueError) as exc:
+        parser.exit(1, f"Training not completed: {exc}\n")
+
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

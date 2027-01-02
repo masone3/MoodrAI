@@ -1,22 +1,38 @@
-"""codebase package - MoodrAI core functionality."""
+"""
+codebase package - MoodrAI core functionality.
+"""
 
-from .moods import band, classify_mood, mood_margin, GRID, MOODS, CUTS, BORDERLINE_MARGIN
-from .features import extract_features, extract_mel_spectrogram
-from .predict import predict_track, ALL_TYPES, SKLEARN_MODELS, REG, ENSEMBLE
+from .moods import (
+    band,
+    classify_mood,
+    mood_margin,
+    GRID,
+    MOODS,
+    CUTS,
+    BORDERLINE_MARGIN,
+)
 
+from .features import (
+    extract_features,
+    extract_mel_spectrogram,
+    extract_audio_stats,
+)
 
-# User correction module added in T6
-try:
-    from .train_correction import train_correction_main as train_correction
-except ImportError:
-    pass
+from .predict import (
+    predict_track,
+    ALL_TYPES,
+    SKLEARN_MODELS,
+    REG,
+    ENSEMBLE,
+    REG_WITH_USER,
+    USER_CORRECTION,
+)
 
-try:
-    from .diagnose_valence_arousal import diagnose_valence_arousal_main as diagnose_valence_arousal
-except ImportError:
-    pass
+from . import catalogue_page
+from .catalogue_page import render_page
+from .gui import MusicMoodGUI
+from .songkey import title_key
 
-USER_CORRECTION = "user_correction"
 
 __all__ = [
     "band",
@@ -28,12 +44,15 @@ __all__ = [
     "BORDERLINE_MARGIN",
     "extract_features",
     "extract_mel_spectrogram",
+    "extract_audio_stats",
     "predict_track",
     "ALL_TYPES",
     "SKLEARN_MODELS",
     "REG",
     "ENSEMBLE",
+    "REG_WITH_USER",
     "USER_CORRECTION",
-    "train_correction",
-    "diagnose_valence_arousal",
+    "catalogue_page",
+    "MusicMoodGUI",
+    "title_key",
 ]
